@@ -1,6 +1,6 @@
 import { Box, Matrix3D, Sphere, Vector3D, AssetBase, Rectangle, Matrix } from '@awayjs/core';
 
-import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, PickGroup, IPickable } from '@awayjs/view';
+import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, ContainerNode, PickGroup, IPickable, View } from '@awayjs/view';
 
 import {
 	IMaterial,
@@ -293,6 +293,8 @@ export class Shape<T extends ElementsBase = ElementsBase> extends AssetBase impl
 	}
 
 	public invalidateElements(): void {
+		ContainerNode.boundsRevision++;
+
 		for (const key in this._pickObjects)
 			this._pickObjects[key]._onInvalidateElements();
 
@@ -315,6 +317,7 @@ export class Shape<T extends ElementsBase = ElementsBase> extends AssetBase impl
 	}
 
 	private _onInvalidateVertices(event: ElementsEvent): void {
+		ContainerNode.boundsRevision++;
 		if (event.attributesView != (<TriangleElements>event.target).positions) return;
 
 		this.invalidate();
@@ -360,11 +363,29 @@ import { BitmapFillStyle } from '../draw/fills/BitmapFillStyle';
 /**
  * @class away.pool._Render_Shape
  */
+type Scale9BoundsCacheEntry = {
+	revision: number;
+	focalLength: number;
+	pixelRatio: number;
+	bounds: Box | null;
+};
 export class _Render_Shape extends _Render_RenderableBase {
 
-	private _scaleX: number;
-	private _scaleY: number;
-	private _scale9Elements: ElementsBase;
+	private static _scale9Bounds = new WeakMap<
+		View,
+		WeakMap<ContainerNode, Scale9BoundsCacheEntry>
+	>();
+
+	private _scaleX: number | null = null;
+	private _scaleY: number | null = null;
+	private _scale9Elements: ElementsBase | null = null;
+	private _scale9Revision: number = -1;
+	private _scale9Context: {
+		node: ContainerNode;
+		bounds: Box;
+		toOwner: Matrix3D;
+		fromOwner: Matrix3D;
+	} | null = null;
 
 	/**
 	 * //TODO
@@ -384,6 +405,8 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._scaleX = null;
 		this._scaleY = null;
 		this._scale9Elements = null;
+		this._scale9Revision = -1;
+		this._scale9Context = null;
 	}
 
 	/**
@@ -391,13 +414,49 @@ export class _Render_Shape extends _Render_RenderableBase {
 	 * @returns {ElementsBase}
 	 * @protected
 	 */
+	protected _validateElements(): void {
+		const node = this.entity.node;
+		const owner = node.getScale9Container();
+		const context = this._getScale9Context();
+		const previous = this._scale9Context;
+
+		if (!context || !previous || context.node !== previous.node ||
+			context.bounds.x !== previous.bounds.x ||
+			context.bounds.y !== previous.bounds.y ||
+			context.bounds.width !== previous.bounds.width ||
+			context.bounds.height !== previous.bounds.height ||
+			!Matrix3D.compare(context.toOwner, previous.toOwner)){
+
+				if(context || previous)
+					this._onInvalidateElements();
+
+				this._scale9Context = context;
+
+		}
+		if (this._scale9Revision !== node.scale9Revision) {
+			this._scale9Revision = node.scale9Revision;
+			this._onInvalidateElements();
+		}
+
+		if(owner && (this._scaleX !== owner.transform.scale.x || this._scaleY !== owner.transform.scale.y))
+			super._onInvalidateElements();
+	}
+
+	public _onInvalidateElements(): void {
+		super._onInvalidateElements();
+
+		this._scaleX = null;
+		this._scaleY = null;
+		this._scale9Elements = null;
+	}
+
 	protected _getStageElements(): _Stage_ElementsBase {
 		const shape: Shape = (<Shape> this.renderable);
 		this._offset = shape.offset;
 		this._count = shape.count;
 
 		const _scale9Container: IContainer = this.entity.node.getScale9Container();
-		if (_scale9Container) {
+		if (_scale9Container && this._scale9Context) {
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
@@ -437,10 +496,106 @@ export class _Render_Shape extends _Render_RenderableBase {
 			: MaterialUtils.getDefaultTextureMaterial();
 	}
 
+	private _getScale9Context() {
+		const node = this.entity.node;
+		const owner = node.getScale9Container();
+
+		if (!owner || !owner.transform.scale.x || !owner.transform.scale.y)
+			return null;
+
+		let ownerNode: ContainerNode | undefined = node;
+		while (ownerNode && ownerNode.container !== owner)
+			ownerNode = ownerNode.parent;
+
+		if (!ownerNode)
+			return null;
+
+		const revision = ContainerNode.boundsRevision;
+		const view = this.entity.renderer.view;
+		const focalLength = view.focalLength;
+		const pixelRatio = view.pixelRatio;
+
+		let cache = _Render_Shape._scale9Bounds.get(view);
+
+		if (!cache) {
+			cache = new WeakMap<ContainerNode, Scale9BoundsCacheEntry>();
+			_Render_Shape._scale9Bounds.set(view, cache);
+		}
+
+		let cached = cache.get(ownerNode);
+
+		if (!cached || cached.revision !== revision ||
+			cached.focalLength !== focalLength || cached.pixelRatio !== pixelRatio) {
+			const boundsResult: { value?: Box } = {};
+			const pickGroup = PickGroup.getPool(view);
+			const inverseOwner = ownerNode.getInverseMatrix3D();
+
+			ownerNode.acceptTraverser({
+				node: ownerNode,
+				isBitmapMaskVisit: false,
+				getTraverser() { return this; },
+				enterNode(candidate: ContainerNode) {
+					return candidate.container.assetType !== '[asset TextSprite]' &&
+					!this.isBitmapMaskVisit &&
+					candidate.getScale9Container() === owner;
+				},
+				applyEntity(candidate: ContainerNode) {
+					if (candidate.container.getEntity()) {
+						boundsResult.value = pickGroup.abstractions.getAbstraction<PickEntity>(candidate)._getBoxBoundsInternal(
+							inverseOwner, true, true, undefined, boundsResult.value);
+					}
+				}
+			});
+
+			cached = { revision, focalLength, pixelRatio, bounds: boundsResult.value || null};
+			cache.set(ownerNode, cached);
+		}
+
+		const bounds = cached.bounds;
+
+		if (!bounds)
+			return null;
+
+		const toOwner = node.getMatrix3D().clone();
+		toOwner.append(ownerNode.getInverseMatrix3D());
+
+		const fromOwner = toOwner.clone();
+		if (!fromOwner.invert())
+			return null;
+		return {
+			node: ownerNode,
+			bounds: bounds.clone(),
+			toOwner,
+			fromOwner
+		};
+	}
+
+	private _transformScale9Positions(elements: ElementsBase, matrix: Matrix3D): void {
+		const attribute = (<TriangleElements | LineElements> elements).positions;
+		const positions = attribute.get(elements.numVertices) as Float32Array;
+		const raw = matrix._rawData;
+		const pointDimension = elements instanceof LineElements ? attribute.dimensions/ 2 : attribute.dimensions;
+		const pointCount = elements instanceof LineElements ? 2 : 1;
+
+
+		for (let vertex = 0, i = 0; vertex < elements.numVertices; vertex++, i += attribute.stride) {
+			for (let point = 0; point < pointCount; point++) {
+				const j = i + point * pointDimension;
+				const x = positions[j], y = positions[j + 1];
+				positions[j] = x * raw[0] + y * raw[4] + raw[12];
+				positions[j + 1] = x * raw[1] + y * raw[5] + raw[13];
+			}
+		}
+
+		attribute.invalidate();
+		elements.invalidate();
+	}
+
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
+		const context = this._scale9Context!;
 
 		if (!this._scale9Elements) {
-			let uvMatrix: Matrix = null;
+			let uvMatrix: Matrix | null = null;
 			let generateUV: boolean = false;
 			const shape = <Shape> this.renderable;
 
@@ -453,21 +608,31 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 			// kill UV matrix if we will generate UV
 			if (generateUV) {
-				shape.style.uvMatrix = null;
+				(shape.style as { uvMatrix: Matrix | null}).uvMatrix = null;
 			}
 
-			const bounds = PickGroup.getInstance()
-				.getBoundsPicker(this.entity.node)
-				.getBoxBounds(this.entity.node, true, true);
+			const elements = shape.elements.clone();
 
-			this._scale9Elements = shape.elements.prepareScale9(
-					<any>bounds, scale9Grid, true, generateUV, uvMatrix);
+			this._transformScale9Positions(elements, context.toOwner);
+
+			if (generateUV) {
+				// UV(ownerPosition) = originalUV(childPosition).
+				const raw = context.fromOwner._rawData;
+				const ownerUV = new Matrix(raw[0], raw[1], raw[4], raw[5], raw[12], raw[13]);
+				ownerUV.concat(uvMatrix!);
+				uvMatrix = ownerUV;
+			}
+
+			this._scale9Elements = elements.prepareScale9(
+				<any>context.bounds, scale9Grid, false, generateUV, uvMatrix!);
 		}
 
 		if (this._scaleX != scaleX || this._scaleY != scaleY) {
 			this._scaleX = scaleX;
 			this._scaleY = scaleY;
+
 			this._scale9Elements.updateScale9(scaleX, scaleY);
+			this._transformScale9Positions(this._scale9Elements, context.fromOwner);
 		}
 
 		return this._scale9Elements;
@@ -479,15 +644,23 @@ export class _Render_Shape extends _Render_RenderableBase {
  */
 export class _Pick_Shape extends _Pick_PickableBase {
 
+	private _boxBoundsFocalLength: number = NaN;
+	private _boxBoundsPixelRatio: number = NaN;
+	private _boxBoundsStrokeFlag: boolean | undefined;
+
 	public hitTestPoint(x: number, y: number, z: number): boolean {
 		const box: Box = this.getBoxBounds();
 		const shape = <Shape> this.pickable;
 
 		//early out for box test
-		if (box == null || !box.contains(x, y, z)) return false;
+		if (box == null || !box.contains(x, y, z))
+			return false;
+
+		const entity = this._pool as PickEntity;
 
 		return shape.elements.hitTestPoint(
-			(<PickEntity> this._pool).node,
+			entity.pickPool.view,
+			entity.node,
 			x, y, z,
 			box,
 			shape.count,
@@ -502,10 +675,12 @@ export class _Pick_Shape extends _Pick_PickableBase {
 		target: Box = null,
 	): Box {
 		const shape = <Shape> this.pickable;
+		const entity = this._pool as PickEntity;
 
 		if (matrix3D)
 			return shape.elements.getBoxBounds(
-				(<PickEntity> this._pool).node,
+				entity.pickPool.view,
+				entity.node,
 				strokeFlag,
 				matrix3D,
 				cache,
@@ -514,11 +689,25 @@ export class _Pick_Shape extends _Pick_PickableBase {
 				shape.offset,
 			);
 
+		const view = entity.pickPool.view;
+		const focalLength = view.focalLength;
+		const pixelRatio = view.pixelRatio;
+
+		if (this._boxBoundsFocalLength !== focalLength ||
+			this._boxBoundsPixelRatio !== pixelRatio ||
+			this._boxBoundsStrokeFlag !== strokeFlag) {
+			this._boxBoundsFocalLength = focalLength;
+			this._boxBoundsPixelRatio = pixelRatio;
+			this._boxBoundsStrokeFlag = strokeFlag;
+			this._orientedBoxBoundsDirty = true;
+		}
+
 		if (this._orientedBoxBoundsDirty) {
 			this._orientedBoxBoundsDirty = false;
 
 			this._orientedBoxBounds = shape.elements.getBoxBounds(
-				(<PickEntity> this._pool).node,
+				entity.pickPool.view,
+				entity.node,
 				strokeFlag,
 				null,
 				this._orientedBoxBounds,
@@ -580,11 +769,13 @@ export class _Pick_Shape extends _Pick_PickableBase {
 		if (box == null || !box.rayIntersection(collision.rayPosition, collision.rayDirection))
 			return false;
 
-		if (!shape.deepHitCheck) {
+		if (!shape.deepHitCheck)
 			return true;
-		}
+
+		const entity = this._pool as PickEntity;
 
 		return shape.elements.testCollision(
+			entity.pickPool.view,
 			collision,
 			box,
 			findClosestCollision,
@@ -592,6 +783,18 @@ export class _Pick_Shape extends _Pick_PickableBase {
 			shape.count || shape.elements.numVertices,
 			shape.offset,
 		);
+	}
+
+	public onInvalidate(): void {
+		super.onInvalidate();
+		(this._pool as PickEntity).node.invalidate();
+	}
+
+	public onClear(): void {
+		super.onClear();
+		this._boxBoundsFocalLength = NaN;
+		this._boxBoundsPixelRatio = NaN;
+		this._boxBoundsStrokeFlag = undefined;
 	}
 }
 
