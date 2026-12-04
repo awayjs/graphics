@@ -467,6 +467,10 @@ export class Graphics extends AssetBase {
 		this._drawingDirty = false;
 		this._lineStyle = null;
 		this._fillStyle = null;
+
+		// Bitmap fills are only reused within one drawing; dropping them here
+		// lets bitmaps used by earlier drawings be collected.
+		this._bitmapFillPool = null;
 	}
 
 	/**
@@ -474,8 +478,6 @@ export class Graphics extends AssetBase {
 	 */
 	public dispose(): void {
 		this.clear();
-
-		this._bitmapFillPool = null;
 
 		/* we can not release shapes for this, it was a store elements that can be reused then */
 
@@ -588,6 +590,11 @@ export class Graphics extends AssetBase {
 
 		if (this._fillStyle)
 			this.endFill();
+
+		// The drawing keeps using this bitmap after the script drops its
+		// BitmapData, so the image must hold its adapter strongly instead of
+		// disposing itself when that adapter is collected.
+		bitmap.unuseWeakRef();
 
 		if (!this._bitmapFillPool) {
 			this._bitmapFillPool = {};
@@ -1514,6 +1521,9 @@ export class Graphics extends AssetBase {
 
 		if (!bitmap)
 			return;
+
+		// Same as bitmap fills: the stroke keeps using this bitmap.
+		bitmap.unuseWeakRef();
 
 		if (this._lineStyle) {
 			this._lineStyle = this._lineStyle.clone();
