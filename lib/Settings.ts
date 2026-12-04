@@ -17,8 +17,7 @@ export interface IGraphicsSettings {
 
 	SMOOTH_BITMAP_FILL_DEFAULT: boolean;
 
-	SCALE9_SLICE_ROTATED: boolean;
-	SCALE9_SLICE_BITMAP_FILLS: boolean;
+	ADVANCED_9SLICE: boolean;
 }
 
 export const Settings: IGraphicsSettings = ConfigManager.instance.addStore<any>('graphics',{
@@ -67,16 +66,10 @@ export const Settings: IGraphicsSettings = ConfigManager.instance.addStore<any>(
 	SMOOTH_BITMAP_FILL_DEFAULT: false,
 
 	/**
-	 * @description When false (default), a scale9 owner that is rotated, skewed
-	 * or flipped ignores scale9Grid and scales normally, matching Flash.
-	 * When true, that owner is still 9-sliced.
+	 * @description When false (default), 9-slice follows Flash: a rotated,
+	 * skewed or flipped owner ignores scale9Grid, and bitmap fills are scaled
+	 * uniformly. When true, both of those cases are still 9-sliced.
 	 */
-	SCALE9_SLICE_ROTATED: false,
-
-	/**
-	 * @description When false (default), bitmap fills inside a scale9 owner
-	 * are scaled uniformly, matching Flash. When true, bitmap fills are sliced.
-	 */
-	SCALE9_SLICE_BITMAP_FILLS: false,
+	ADVANCED_9SLICE: false,
 
 });

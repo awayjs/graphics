@@ -480,16 +480,16 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scale9Applies(owner: IContainer): boolean {
 		const shape: Shape = <Shape> this.renderable;
 
-		// When false (default), bitmap fills are scaled uniformly, matching Flash.
-		// When true, bitmap fills are sliced with the rest of the 9-slice geometry.
-		if (!Settings.SCALE9_SLICE_BITMAP_FILLS && shape.originalFillStyle instanceof BitmapFillStyle)
+		// When ADVANCED_9SLICE is false (default), bitmap fills are scaled
+		// uniformly, matching Flash. When true, bitmap fills are sliced.
+		if (!Settings.ADVANCED_9SLICE && shape.originalFillStyle instanceof BitmapFillStyle)
 			return false;
 
-		// When false (default), a rotated, skewed or flipped owner ignores
-		// scale9Grid and scales normally, matching Flash. When true, that owner
-		// is still sliced. Use the owner's concatenated transform so a rotated
-		// or flipped ancestor counts as well.
-		if (!Settings.SCALE9_SLICE_ROTATED) {
+		// When ADVANCED_9SLICE is false (default), a rotated, skewed or flipped
+		// owner ignores scale9Grid and scales normally, matching Flash. When
+		// true, that owner is still sliced. Use the owner's concatenated
+		// transform so a rotated or flipped ancestor counts as well.
+		if (!Settings.ADVANCED_9SLICE) {
 			const m = _Render_Shape._scale9OwnerMatrix;
 			m.identity();
 			let container: IContainer = owner;
