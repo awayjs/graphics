@@ -360,7 +360,8 @@ import {
 	_Render_MaterialBase,
 	MaterialUtils,
 	LineElements,
-	LineElementsUtils
+	LineElementsUtils,
+	LineScaleMode
 } from '@awayjs/renderer';
 
 import { AnimatorBase } from '../animators/AnimatorBase';
@@ -639,6 +640,18 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 			this._scale9Elements = shape.elements.prepareScale9(
 					<any>bounds, scale9Grid, true, generateUV, uvMatrix);
+
+			// The scale9 line clone has to keep the source half thickness.
+			// ADVANCED_9SLICE false (Flash): inside a scale9 owner the line
+			// scale mode is ignored, so every non-hairline stroke is NORMAL.
+			// ADVANCED_9SLICE true: the stroke keeps its own LineScaleMode.
+			if (shape.elements instanceof LineElements && this._scale9Elements instanceof LineElements) {
+				const source = <LineElements> shape.elements;
+				const sliced = <LineElements> this._scale9Elements;
+				sliced.half_thickness = source.half_thickness;
+				if (!Settings.ADVANCED_9SLICE && source.scaleMode != LineScaleMode.HAIRLINE)
+					sliced.scaleMode = LineScaleMode.NORMAL;
+			}
 		}
 
 		if (this._scaleX != scaleX || this._scaleY != scaleY) {

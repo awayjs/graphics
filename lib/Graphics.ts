@@ -1819,6 +1819,26 @@ export class Graphics extends AssetBase {
 			scaleMode = LineScaleMode.HAIRLINE;
 		}
 
+		// Flash passes LineScaleMode as the strings "normal", "none",
+		// "horizontal" and "vertical". The renderer compares against its
+		// numeric enum, so map the strings before the stroke style stores them.
+		if (typeof scaleMode === 'string') {
+			switch ((<string> scaleMode).toLowerCase()) {
+				case 'none':
+					scaleMode = LineScaleMode.NONE;
+					break;
+				case 'horizontal':
+					scaleMode = LineScaleMode.HORIZONTAL;
+					break;
+				case 'vertical':
+					scaleMode = LineScaleMode.VERTICAL;
+					break;
+				default:
+					scaleMode = LineScaleMode.NORMAL;
+					break;
+			}
+		}
+
 		const valid = thickness > 0 && alpha > 0;
 
 		this._lineStyle = valid
@@ -1828,7 +1848,7 @@ export class Graphics extends AssetBase {
 				jointstyle,
 				capstyle,
 				miterLimit,
-				scaleMode || LineScaleMode.NORMAL
+				scaleMode == null ? LineScaleMode.NORMAL : scaleMode
 			)
 			: null;
 
