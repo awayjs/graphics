@@ -374,6 +374,8 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scaleX: number;
 	private _scaleY: number;
 	private _scale9Elements: ElementsBase;
+	private _scale9Used: boolean;
+	private static _scale9OwnerMatrix: Matrix3D = new Matrix3D();
 
 	/**
 	 * //TODO
@@ -393,6 +395,27 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._scaleX = null;
 		this._scaleY = null;
 		this._scale9Elements = null;
+		this._scale9Used = false;
+	}
+
+	public draw(): void {
+		const owner: IContainer = this.entity.node.getScale9Container();
+		const applies = !!owner && this._scale9Applies(owner);
+
+		if (applies) {
+			// Runtime width/height changes the owner scale after the first draw.
+			// Cached stage elements keep the earlier slice unless the scale
+			// stored by updateScale9 is checked here and the elements are rebuilt.
+			const scale = this._getScale9RelativeScale(owner);
+			if (!this._scale9Used || this._scaleX != scale.x || this._scaleY != scale.y)
+				this._onInvalidateElements();
+		} else if (this._scale9Used) {
+			// The owner is rotated, skewed or flipped, or this shape is a bitmap
+			// fill, so the cached 9-slice elements must be dropped.
+			this._onInvalidateElements();
+		}
+
+		super.draw();
 	}
 
 	/**
@@ -406,11 +429,12 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._count = shape.count;
 
 		const _scale9Container: IContainer = this.entity.node.getScale9Container();
-		if (_scale9Container) {
+		if (_scale9Container && this._scale9Applies(_scale9Container)) {
 			// Scale from the scale9 owner down to this shape. A child that
 			// counter-scales the owner (decoration kept at authored size)
 			// then has a relative scale of 1 and is not sliced again.
 			const scale = this._getScale9RelativeScale(_scale9Container);
+			this._scale9Used = true;
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
@@ -419,6 +443,8 @@ export class _Render_Shape extends _Render_RenderableBase {
 				scale.y)
 			);
 		}
+
+		this._scale9Used = false;
 
 		const container = (<IRenderContainer> this.entity.node.container);
 		const elements = container.animator
@@ -448,6 +474,39 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return this.stageElements.elements instanceof LineElements
 			? MaterialUtils.getDefaultColorMaterial()
 			: MaterialUtils.getDefaultTextureMaterial();
+	}
+
+	private _scale9Applies(owner: IContainer): boolean {
+		const shape: Shape = <Shape> this.renderable;
+
+		// Bitmap fills are scaled uniformly, not sliced.
+		if (shape.originalFillStyle instanceof BitmapFillStyle)
+			return false;
+
+		// A rotated, skewed or flipped owner ignores scale9Grid and scales
+		// normally. Use the owner's concatenated transform so a rotated or
+		// flipped ancestor counts as well.
+		const m = _Render_Shape._scale9OwnerMatrix;
+		m.identity();
+		let container: IContainer = owner;
+		while (container) {
+			m.append(container.transform.matrix3D);
+			container = container.parent;
+		}
+
+		const raw = m._rawData;
+		const a = raw[0];
+		const b = raw[1];
+		const c = raw[4];
+		const d = raw[5];
+
+		if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6)
+			return false;
+
+		if (a * d - b * c < 0)
+			return false;
+
+		return true;
 	}
 
 	private _getScale9RelativeScale(owner: IContainer): Vector3D {

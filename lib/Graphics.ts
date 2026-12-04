@@ -1827,7 +1827,8 @@ export class Graphics extends AssetBase {
 				thickness,
 				jointstyle,
 				capstyle,
-				miterLimit
+				miterLimit,
+				scaleMode || LineScaleMode.NORMAL
 			)
 			: null;
 
