@@ -1,6 +1,9 @@
 import { Box, Matrix3D, Sphere, Vector3D, AssetBase, Rectangle, Matrix } from '@awayjs/core';
 
-import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, PickGroup, IPickable } from '@awayjs/view';
+import {
+	PickingCollision, PickEntity, _Pick_PickableBase, IContainer, ContainerNode,
+	PickGroup, IPickable, IPartitionTraverser
+} from '@awayjs/view';
 
 import {
 	IMaterial,
@@ -362,9 +365,15 @@ import { BitmapFillStyle } from '../draw/fills/BitmapFillStyle';
  */
 export class _Render_Shape extends _Render_RenderableBase {
 
-	private _scaleX: number;
-	private _scaleY: number;
-	private _scale9Elements: ElementsBase;
+	private _scaleX: number = null;
+	private _scaleY: number = null;
+	private _scale9Elements: ElementsBase = null;
+	private _scale9Context: {
+		node: ContainerNode;
+		bounds: Box;
+		toOwner: Matrix3D;
+		fromOwner: Matrix3D;
+	} = null;
 
 	/**
 	 * //TODO
@@ -384,6 +393,47 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._scaleX = null;
 		this._scaleY = null;
 		this._scale9Elements = null;
+		this._scale9Context = null;
+	}
+
+	/**
+	 * stageElements is read every draw. Validate the owner-space 9-slice
+	 * context here so a scale or owner-bounds change rebuilds the sliced
+	 * elements even when the source geometry itself is not dirty.
+	 */
+	protected _validateElements(): void {
+		const context = this._getScale9Context();
+		const previous = this._scale9Context;
+
+		// Rebuild when the owner node, the owner-space bounds, or the
+		// child-to-owner transform changes, including entering or leaving 9-slice.
+		if (!context || !previous || context.node !== previous.node ||
+			context.bounds.x !== previous.bounds.x ||
+			context.bounds.y !== previous.bounds.y ||
+			context.bounds.width !== previous.bounds.width ||
+			context.bounds.height !== previous.bounds.height ||
+			!Matrix3D.compare(context.toOwner, previous.toOwner)) {
+
+			if (context || previous)
+				this._onInvalidateElements();
+
+			this._scale9Context = context;
+		}
+
+		const owner = this.entity.node.getScale9Container();
+
+		// Owner scale changed: mark elements dirty, but keep the prepared
+		// slices so updateScale9 can reapply the new scale to them.
+		if (owner && (this._scaleX !== owner.transform.scale.x || this._scaleY !== owner.transform.scale.y))
+			super._onInvalidateElements();
+	}
+
+	public _onInvalidateElements(): void {
+		super._onInvalidateElements();
+
+		this._scaleX = null;
+		this._scaleY = null;
+		this._scale9Elements = null;
 	}
 
 	/**
@@ -397,7 +447,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._count = shape.count;
 
 		const _scale9Container: IContainer = this.entity.node.getScale9Container();
-		if (_scale9Container) {
+		if (_scale9Container && this._scale9Context) {
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
@@ -437,7 +487,96 @@ export class _Render_Shape extends _Render_RenderableBase {
 			: MaterialUtils.getDefaultTextureMaterial();
 	}
 
+	private _getScale9Context(): {
+		node: ContainerNode;
+		bounds: Box;
+		toOwner: Matrix3D;
+		fromOwner: Matrix3D;
+	} {
+		const node = this.entity.node;
+		const owner = node.getScale9Container();
+
+		if (!owner || !owner.transform.scale.x || !owner.transform.scale.y)
+			return null;
+
+		let ownerNode: ContainerNode = node;
+		while (ownerNode && ownerNode.container !== owner)
+			ownerNode = ownerNode.parent;
+
+		if (!ownerNode)
+			return null;
+
+		const view = this.entity.renderer.view;
+		const boundsResult: { value?: Box } = {};
+		const pickGroup = PickGroup.getPool(view);
+		const inverseOwner = ownerNode.getInverseMatrix3D();
+
+		// Collect bounds of every descendant that shares this scale9 owner,
+		// expressed in the owner's space, so the grid is applied to the
+		// whole symbol rather than to one child shape's local bounds.
+		const traverser: IPartitionTraverser = {
+			node: ownerNode,
+			isBitmapMaskVisit: false,
+			getTraverser() { return this; },
+			enterNode(candidate: ContainerNode) {
+				return candidate.container.assetType !== '[asset TextSprite]' &&
+					!this.isBitmapMaskVisit &&
+					candidate.getScale9Container() === owner;
+			},
+			applyEntity(candidate: ContainerNode) {
+				if (candidate.container.getEntity()) {
+					boundsResult.value = pickGroup.abstractions
+						.getAbstraction<PickEntity>(candidate)
+						._getBoxBoundsInternal(
+							inverseOwner, true, true, undefined, boundsResult.value);
+				}
+			}
+		};
+
+		ownerNode.acceptTraverser(traverser);
+
+		const bounds = boundsResult.value;
+
+		if (!bounds)
+			return null;
+
+		const toOwner = node.getMatrix3D().clone();
+		toOwner.append(ownerNode.getInverseMatrix3D());
+
+		const fromOwner = toOwner.clone();
+		if (!fromOwner.invert())
+			return null;
+
+		return {
+			node: ownerNode,
+			bounds: bounds.clone(),
+			toOwner,
+			fromOwner
+		};
+	}
+
+	private _transformScale9Positions(elements: ElementsBase, matrix: Matrix3D): void {
+		const attribute = (<TriangleElements | LineElements> elements).positions;
+		const positions = attribute.get(elements.numVertices) as Float32Array;
+		const raw = matrix._rawData;
+		const pointDimension = elements instanceof LineElements ? attribute.dimensions / 2 : attribute.dimensions;
+		const pointCount = elements instanceof LineElements ? 2 : 1;
+
+		for (let vertex = 0, i = 0; vertex < elements.numVertices; vertex++, i += attribute.stride) {
+			for (let point = 0; point < pointCount; point++) {
+				const j = i + point * pointDimension;
+				const x = positions[j], y = positions[j + 1];
+				positions[j] = x * raw[0] + y * raw[4] + raw[12];
+				positions[j + 1] = x * raw[1] + y * raw[5] + raw[13];
+			}
+		}
+
+		attribute.invalidate();
+		elements.invalidate();
+	}
+
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
+		const context = this._scale9Context;
 
 		if (!this._scale9Elements) {
 			let uvMatrix: Matrix = null;
@@ -456,18 +595,31 @@ export class _Render_Shape extends _Render_RenderableBase {
 				shape.style.uvMatrix = null;
 			}
 
-			const bounds = PickGroup.getPool((<RenderEntity> this._pool).renderer.view)
-				.getBoundsPicker(this.entity.node)
-				.getBoxBounds(this.entity.node, true, true);
+			// Slice a copy after moving the child geometry into the owner
+			// space, where the scale9Grid is defined.
+			const elements = shape.elements.clone();
 
-			this._scale9Elements = shape.elements.prepareScale9(
-					<any>bounds, scale9Grid, true, generateUV, uvMatrix);
+			this._transformScale9Positions(elements, context.toOwner);
+
+			if (generateUV) {
+				// UV(ownerPosition) = originalUV(childPosition).
+				const raw = context.fromOwner._rawData;
+				const ownerUV = new Matrix(raw[0], raw[1], raw[4], raw[5], raw[12], raw[13]);
+				ownerUV.concat(uvMatrix);
+				uvMatrix = ownerUV;
+			}
+
+			this._scale9Elements = elements.prepareScale9(
+				<any> context.bounds, scale9Grid, false, generateUV, uvMatrix);
 		}
 
 		if (this._scaleX != scaleX || this._scaleY != scaleY) {
 			this._scaleX = scaleX;
 			this._scaleY = scaleY;
 			this._scale9Elements.updateScale9(scaleX, scaleY);
+
+			// Return the sliced vertices to the child space used by the node transform.
+			this._transformScale9Positions(this._scale9Elements, context.fromOwner);
 		}
 
 		return this._scale9Elements;
