@@ -467,6 +467,10 @@ export class Graphics extends AssetBase {
 		this._drawingDirty = false;
 		this._lineStyle = null;
 		this._fillStyle = null;
+
+		// Bitmap fills are only reused within one drawing; dropping them here
+		// lets bitmaps used by earlier drawings be collected.
+		this._bitmapFillPool = null;
 	}
 
 	/**
@@ -474,8 +478,6 @@ export class Graphics extends AssetBase {
 	 */
 	public dispose(): void {
 		this.clear();
-
-		this._bitmapFillPool = null;
 
 		/* we can not release shapes for this, it was a store elements that can be reused then */
 
