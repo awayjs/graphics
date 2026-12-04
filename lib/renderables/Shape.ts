@@ -1,6 +1,6 @@
 import { Box, Matrix3D, Sphere, Vector3D, AssetBase, Rectangle, Matrix } from '@awayjs/core';
 
-import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, PickGroup, IPickable } from '@awayjs/view';
+import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, ContainerNode, PickGroup, IPickable } from '@awayjs/view';
 
 import {
 	IMaterial,
@@ -398,12 +398,16 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 		const _scale9Container: IContainer = this.entity.node.getScale9Container();
 		if (_scale9Container) {
+			// Scale from the scale9 owner down to this shape. A child that
+			// counter-scales the owner (decoration kept at authored size)
+			// then has a relative scale of 1 and is not sliced again.
+			const scale = this._getScale9RelativeScale(_scale9Container);
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
 				_scale9Container.scale9Grid,
-				_scale9Container.transform.scale.x,
-				_scale9Container.transform.scale.y)
+				scale.x,
+				scale.y)
 			);
 		}
 
@@ -435,6 +439,23 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return this.stageElements.elements instanceof LineElements
 			? MaterialUtils.getDefaultColorMaterial()
 			: MaterialUtils.getDefaultTextureMaterial();
+	}
+
+	private _getScale9RelativeScale(owner: IContainer): Vector3D {
+		const node = this.entity.node;
+		let ownerNode: ContainerNode = node;
+
+		while (ownerNode && ownerNode.container !== owner)
+			ownerNode = ownerNode.parent;
+
+		const relative = node.getMatrix3D().clone();
+
+		// Remove ancestors above the scale9 owner so the scale is the one
+		// applied inside the scaled symbol, including this shape's parents.
+		if (ownerNode.parent)
+			relative.append(ownerNode.parent.getInverseMatrix3D());
+
+		return relative.decompose()[2];
 	}
 
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {

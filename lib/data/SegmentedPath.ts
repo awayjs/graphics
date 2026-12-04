@@ -158,9 +158,19 @@ export class SegmentedPath {
 		} else {
 			// TODO: Figure out how to handle startCapsStyle
 			const thickness =  (clamp(style.width, 0, 0xff * 20) | 0) / 20;
-			const scaleModeAWJ = thickness <= 0.05
+			let scaleModeAWJ = thickness <= 0.05
 				? LineScaleMode.HAIRLINE
 				: LineScaleMode.NORMAL;
+
+			// LINESTYLE2 noHScale/noVScale: thickness does not follow that axis.
+			if (scaleModeAWJ !== LineScaleMode.HAIRLINE) {
+				if (style.noHscale && style.noVscale)
+					scaleModeAWJ = LineScaleMode.NONE;
+				else if (style.noHscale)
+					scaleModeAWJ = LineScaleMode.HORIZONTAL;
+				else if (style.noVscale)
+					scaleModeAWJ = LineScaleMode.VERTICAL;
+			}
 
 			if (style.startCapsStyle != style.endCapsStyle) {
 				console.log('Warning: different end vs start capstyle');
