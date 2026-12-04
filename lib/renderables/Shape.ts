@@ -664,7 +664,9 @@ export class _Render_Shape extends _Render_RenderableBase {
 			this._scale9Elements = shape.elements.prepareScale9(
 					<any>bounds, grid, true, generateUV, uvMatrix);
 
-			// The scale9 line clone has to keep the source half thickness.
+			// The scale9 line clone has to keep the source half thickness
+			// and scale mode; half_thickness and thicknessScale are then
+			// adjusted when the owner-relative scale is applied below.
 			// ADVANCED_9SLICE false (Flash): inside a scale9 owner the line
 			// scale mode is ignored, so every non-hairline stroke is NORMAL.
 			// ADVANCED_9SLICE true: the stroke keeps its own LineScaleMode.
@@ -672,6 +674,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 				const source = <LineElements> shape.elements;
 				const sliced = <LineElements> this._scale9Elements;
 				sliced.half_thickness = source.half_thickness;
+				sliced.thicknessScale = 1;
 				if (!Settings.ADVANCED_9SLICE && source.scaleMode != LineScaleMode.HAIRLINE)
 					sliced.scaleMode = LineScaleMode.NORMAL;
 			}
@@ -681,6 +684,28 @@ export class _Render_Shape extends _Render_RenderableBase {
 			this._scaleX = scaleX;
 			this._scaleY = scaleY;
 			this._scale9Elements.updateScale9(scaleX, scaleY);
+
+			// When ADVANCED_9SLICE is false, a non-hairline stroke uses NORMAL
+			// thickness computed without the owner-relative scale, so it
+			// follows only the scale above the owner (including the view).
+			// The renderer still applies NORMAL to the full concatenated
+			// scale, so the owner-relative part is divided out of
+			// half_thickness and thicknessScale here.
+			// When ADVANCED_9SLICE is true, the stroke keeps its authored
+			// thickness and its own LineScaleMode on the full scale.
+			if (this._scale9Elements instanceof LineElements) {
+				const source = <LineElements> (<Shape> this.renderable).elements;
+				const sliced = <LineElements> this._scale9Elements;
+				if (!Settings.ADVANCED_9SLICE && sliced.scaleMode != LineScaleMode.HAIRLINE) {
+					const rel = (Math.abs(scaleX) + Math.abs(scaleY)) / 2;
+					const ts = rel > 0 ? 1 / rel : 1;
+					sliced.thicknessScale = ts;
+					sliced.half_thickness = source.half_thickness * ts;
+				} else {
+					sliced.thicknessScale = 1;
+					sliced.half_thickness = source.half_thickness;
+				}
+			}
 		}
 
 		return this._scale9Elements;
