@@ -365,6 +365,7 @@ import {
 
 import { AnimatorBase } from '../animators/AnimatorBase';
 import { BitmapFillStyle } from '../draw/fills/BitmapFillStyle';
+import { Settings } from '../Settings';
 
 /**
  * @class away.pool._Render_Shape
@@ -479,32 +480,36 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scale9Applies(owner: IContainer): boolean {
 		const shape: Shape = <Shape> this.renderable;
 
-		// Bitmap fills are scaled uniformly, not sliced.
-		if (shape.originalFillStyle instanceof BitmapFillStyle)
+		// When false (default), bitmap fills are scaled uniformly, matching Flash.
+		// When true, bitmap fills are sliced with the rest of the 9-slice geometry.
+		if (!Settings.SCALE9_SLICE_BITMAP_FILLS && shape.originalFillStyle instanceof BitmapFillStyle)
 			return false;
 
-		// A rotated, skewed or flipped owner ignores scale9Grid and scales
-		// normally. Use the owner's concatenated transform so a rotated or
-		// flipped ancestor counts as well.
-		const m = _Render_Shape._scale9OwnerMatrix;
-		m.identity();
-		let container: IContainer = owner;
-		while (container) {
-			m.append(container.transform.matrix3D);
-			container = container.parent;
+		// When false (default), a rotated, skewed or flipped owner ignores
+		// scale9Grid and scales normally, matching Flash. When true, that owner
+		// is still sliced. Use the owner's concatenated transform so a rotated
+		// or flipped ancestor counts as well.
+		if (!Settings.SCALE9_SLICE_ROTATED) {
+			const m = _Render_Shape._scale9OwnerMatrix;
+			m.identity();
+			let container: IContainer = owner;
+			while (container) {
+				m.append(container.transform.matrix3D);
+				container = container.parent;
+			}
+
+			const raw = m._rawData;
+			const a = raw[0];
+			const b = raw[1];
+			const c = raw[4];
+			const d = raw[5];
+
+			if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6)
+				return false;
+
+			if (a * d - b * c < 0)
+				return false;
 		}
-
-		const raw = m._rawData;
-		const a = raw[0];
-		const b = raw[1];
-		const c = raw[4];
-		const d = raw[5];
-
-		if (Math.abs(b) > 1e-6 || Math.abs(c) > 1e-6)
-			return false;
-
-		if (a * d - b * c < 0)
-			return false;
 
 		return true;
 	}

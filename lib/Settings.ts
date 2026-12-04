@@ -16,6 +16,9 @@ export interface IGraphicsSettings {
 	CURVE_TESSELATION_COUNT: number;
 
 	SMOOTH_BITMAP_FILL_DEFAULT: boolean;
+
+	SCALE9_SLICE_ROTATED: boolean;
+	SCALE9_SLICE_BITMAP_FILLS: boolean;
 }
 
 export const Settings: IGraphicsSettings = ConfigManager.instance.addStore<any>('graphics',{
@@ -62,5 +65,18 @@ export const Settings: IGraphicsSettings = ConfigManager.instance.addStore<any>(
 	 * @description Smooth = true for default bitmap style
 	 */
 	SMOOTH_BITMAP_FILL_DEFAULT: false,
+
+	/**
+	 * @description When false (default), a scale9 owner that is rotated, skewed
+	 * or flipped ignores scale9Grid and scales normally, matching Flash.
+	 * When true, that owner is still 9-sliced.
+	 */
+	SCALE9_SLICE_ROTATED: false,
+
+	/**
+	 * @description When false (default), bitmap fills inside a scale9 owner
+	 * are scaled uniformly, matching Flash. When true, bitmap fills are sliced.
+	 */
+	SCALE9_SLICE_BITMAP_FILLS: false,
 
 });
