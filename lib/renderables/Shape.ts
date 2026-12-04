@@ -1,6 +1,6 @@
 import { Box, Matrix3D, Sphere, Vector3D, AssetBase, Rectangle, Matrix } from '@awayjs/core';
 
-import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, ContainerNode, PickGroup, IPickable } from '@awayjs/view';
+import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, PickGroup, IPickable } from '@awayjs/view';
 
 import {
 	IMaterial,
@@ -442,18 +442,21 @@ export class _Render_Shape extends _Render_RenderableBase {
 	}
 
 	private _getScale9RelativeScale(owner: IContainer): Vector3D {
-		const node = this.entity.node;
-		let ownerNode: ContainerNode = node;
+		const relative = new Matrix3D();
+		let container: IContainer = this.entity.node.container;
 
-		while (ownerNode && ownerNode.container !== owner)
-			ownerNode = ownerNode.parent;
+		// Compose the local transforms from this shape up to the scale9 owner.
+		// Container transforms are used instead of node matrices: a cached or
+		// filtered object is drawn through a local node whose own transform is
+		// disabled, which would drop the owner scale and skip 9-slice.
+		while (container) {
+			relative.append(container.transform.matrix3D);
 
-		const relative = node.getMatrix3D().clone();
+			if (container === owner)
+				break;
 
-		// Remove ancestors above the scale9 owner so the scale is the one
-		// applied inside the scaled symbol, including this shape's parents.
-		if (ownerNode.parent)
-			relative.append(ownerNode.parent.getInverseMatrix3D());
+			container = container.parent;
+		}
 
 		return relative.decompose()[2];
 	}
