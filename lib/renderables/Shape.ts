@@ -638,8 +638,15 @@ export class _Render_Shape extends _Render_RenderableBase {
 					bounds.y = vertexBounds.y;
 			}
 
+			// A grid with no size is grown to a 1x1 minimum so slicing can still run.
+			const grid = scale9Grid.clone();
+			if (grid.width <= 0)
+				grid.width = 1;
+			if (grid.height <= 0)
+				grid.height = 1;
+
 			this._scale9Elements = shape.elements.prepareScale9(
-					<any>bounds, scale9Grid, true, generateUV, uvMatrix);
+					<any>bounds, grid, true, generateUV, uvMatrix);
 
 			// The scale9 line clone has to keep the source half thickness.
 			// ADVANCED_9SLICE false (Flash): inside a scale9 owner the line
