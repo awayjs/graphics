@@ -638,8 +638,24 @@ export class _Render_Shape extends _Render_RenderableBase {
 					bounds.y = vertexBounds.y;
 			}
 
-			// A grid with no size is grown to a 1x1 minimum so slicing can still run.
 			const grid = scale9Grid.clone();
+
+			// Clip each grid line to the owner's bounds, so only lines that
+			// intersect the shape slice it. A grid larger than the shape in
+			// every dimension becomes the bounds itself, which gives
+			// zero-size corners and a uniform stretch.
+			if (grid.x < bounds.x)
+				grid.x = bounds.x;
+			if (grid.right > bounds.right)
+				grid.right = bounds.right;
+			if (grid.y < bounds.y)
+				grid.y = bounds.y;
+			if (grid.bottom > bounds.bottom)
+				grid.bottom = bounds.bottom;
+
+			// A grid with no size is grown to a 1x1 minimum so slicing can still run.
+			// Applied after clipping so a collapsed edge cannot reach the
+			// inner-scale division as a zero width or height.
 			if (grid.width <= 0)
 				grid.width = 1;
 			if (grid.height <= 0)
