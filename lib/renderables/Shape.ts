@@ -400,7 +400,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 	}
 
 	public draw(): void {
-		const owner: IContainer = this.entity.node.getScale9Container();
+		const owner: IContainer = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
 		const applies = !!owner && this._scale9Applies(owner);
 
 		if (applies) {
@@ -429,7 +429,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._offset = shape.offset;
 		this._count = shape.count;
 
-		const _scale9Container: IContainer = this.entity.node.getScale9Container();
+		const _scale9Container: IContainer = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
 		if (_scale9Container && this._scale9Applies(_scale9Container)) {
 			// Scale from the scale9 owner down to this shape. A child that
 			// counter-scales the owner (decoration kept at authored size)
