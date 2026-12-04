@@ -1,6 +1,14 @@
 import { Box, Matrix3D, Sphere, Vector3D, AssetBase, Rectangle, Matrix } from '@awayjs/core';
 
-import { PickingCollision, PickEntity, _Pick_PickableBase, IContainer, PickGroup, IPickable } from '@awayjs/view';
+import {
+	PickingCollision,
+	PickEntity,
+	_Pick_PickableBase,
+	IContainer,
+	ContainerNode,
+	PickGroup,
+	IPickable,
+} from '@awayjs/view';
 
 import {
 	IMaterial,
@@ -351,7 +359,8 @@ import {
 	_Stage_ElementsBase,
 	_Render_MaterialBase,
 	MaterialUtils,
-	LineElements
+	LineElements,
+	LineElementsUtils
 } from '@awayjs/renderer';
 
 import { AnimatorBase } from '../animators/AnimatorBase';
@@ -461,6 +470,70 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return relative.decompose()[2];
 	}
 
+	private _unionScale9VertexBounds(node: ContainerNode, target: Box): Box {
+		const root = this.entity.node;
+
+		// Transform from this descendant node into the node being sliced.
+		let m: Matrix3D = null;
+		if (node !== root) {
+			m = node.getMatrix3D().clone();
+			m.append(root.getInverseMatrix3D());
+		}
+		const graphics = (<any> node.container)._graphics;
+		if (graphics) {
+			for (let i = 0; ; i++) {
+				const shape: Shape = graphics.getShapeAt(i);
+				if (!shape)
+					break;
+
+				target = this._unionShapeVertexBounds(shape, node, m, target);
+			}
+		}
+
+		for (let i = 0; ; i++) {
+			const child = node.getChildAt(i);
+			if (!child)
+				break;
+
+			target = this._unionScale9VertexBounds(child, target);
+		}
+
+		return target;
+	}
+
+	private _unionShapeVertexBounds(shape: Shape, node: ContainerNode, matrix: Matrix3D, target: Box): Box {
+		const elements = shape.elements;
+		const count = shape.count || elements.numElements || elements.numVertices;
+
+		if (elements instanceof LineElements) {
+			// Strokes of child objects stay in the bounds, as in the node bounds.
+			// Only the stroke of this object's own paths is left out.
+			const thickness = node === this.entity.node
+				? new Vector3D()
+				: elements.getThicknessScale((<RenderEntity> this._pool).renderer.view, node, true);
+
+			return LineElementsUtils.getBoxBounds(
+				elements.positions,
+				<any> elements.indices,
+				matrix,
+				thickness,
+				null,
+				target,
+				count,
+				shape.offset);
+		}
+
+		return elements.getBoxBounds(
+			(<RenderEntity> this._pool).renderer.view,
+			this.entity.node,
+			false,
+			matrix,
+			null,
+			target,
+			count,
+			shape.offset);
+	}
+
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
 
 		if (!this._scale9Elements) {
@@ -483,6 +556,22 @@ export class _Render_Shape extends _Render_RenderableBase {
 			const bounds = PickGroup.getPool((<RenderEntity> this._pool).renderer.view)
 				.getBoundsPicker(this.entity.node)
 				.getBoxBounds(this.entity.node, true, true);
+
+			// The node bounds grow by half the stroke on every side. That padding
+			// moves the bounds origin away from the path, and the origin is added
+			// back unscaled after the division by scale, which pushes the sliced
+			// border away from a counter-scaled child border. Move the origin to
+			// the path vertices and keep the stroke-inclusive size, which sets the
+			// far edges. Only do this when the padding pushes the origin past the
+			// registration point (bounds origin negative, path starting at or
+			// after 0); content drawn at negative coordinates keeps its origin.
+			const vertexBounds = this._unionScale9VertexBounds(this.entity.node, null);
+			if (vertexBounds) {
+				if (bounds.x < 0 && vertexBounds.x >= 0)
+					bounds.x = vertexBounds.x;
+				if (bounds.y < 0 && vertexBounds.y >= 0)
+					bounds.y = vertexBounds.y;
+			}
 
 			this._scale9Elements = shape.elements.prepareScale9(
 					<any>bounds, scale9Grid, true, generateUV, uvMatrix);
