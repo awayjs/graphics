@@ -8,7 +8,6 @@ import {
 	ContainerNode,
 	PickGroup,
 	IPickable,
-	HierarchicalProperty,
 } from '@awayjs/view';
 
 import {
@@ -399,16 +398,16 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._scale9Elements = null;
 	}
 
-	// Called through the render entity when its node is invalidated. A
-	// scale9Grid, hierarchy or scale/rotation change can alter the scale9
-	// owner or the owner-relative scale, so the stage elements are flagged
-	// for a rebuild. A translation-only move leaves them as they are.
+	// Called through the render entity when its node is invalidated.
+	// Always flag stage elements dirty: invalidatingProperty only reflects
+	// the property that entered this pass, so a filter can miss SCALE9 or
+	// a transform that was already pending. getScale9Container is cached
+	// on the node, and updateScale9 returns early when the relative scale
+	// is unchanged, so a translation-only move does not re-slice.
 	public onInvalidate(): void {
 		super.onInvalidate();
 
-		if (this.entity.node.invalidatingProperty
-			& (HierarchicalProperty.SCALE9 | HierarchicalProperty.SCENE_TRANSFORM))
-			this._onInvalidateElements();
+		this._onInvalidateElements();
 	}
 
 	/**
