@@ -8,6 +8,7 @@ import {
 	ContainerNode,
 	PickGroup,
 	IPickable,
+	HierarchicalProperty,
 } from '@awayjs/view';
 
 import {
@@ -376,7 +377,6 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scaleX: number;
 	private _scaleY: number;
 	private _scale9Elements: ElementsBase;
-	private _scale9Used: boolean;
 	private static _scale9OwnerMatrix: Matrix3D = new Matrix3D();
 
 	/**
@@ -397,27 +397,18 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._scaleX = null;
 		this._scaleY = null;
 		this._scale9Elements = null;
-		this._scale9Used = false;
 	}
 
-	public draw(): void {
-		const owner: IContainer = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
-		const applies = !!owner && this._scale9Applies(owner);
+	// Called through the render entity when its node is invalidated. A
+	// scale9Grid, hierarchy or scale/rotation change can alter the scale9
+	// owner or the owner-relative scale, so the stage elements are flagged
+	// for a rebuild. A translation-only move leaves them as they are.
+	public onInvalidate(): void {
+		super.onInvalidate();
 
-		if (applies) {
-			// Runtime width/height changes the owner scale after the first draw.
-			// Cached stage elements keep the earlier slice unless the scale
-			// stored by updateScale9 is checked here and the elements are rebuilt.
-			const scale = this._getScale9RelativeScale(owner);
-			if (!this._scale9Used || this._scaleX != scale.x || this._scaleY != scale.y)
-				this._onInvalidateElements();
-		} else if (this._scale9Used) {
-			// The owner is rotated, skewed or flipped, or this shape is a bitmap
-			// fill, so the cached 9-slice elements must be dropped.
+		if (this.entity.node.invalidatingProperty
+			& (HierarchicalProperty.SCALE9 | HierarchicalProperty.SCENE_TRANSFORM))
 			this._onInvalidateElements();
-		}
-
-		super.draw();
 	}
 
 	/**
@@ -436,7 +427,6 @@ export class _Render_Shape extends _Render_RenderableBase {
 			// counter-scales the owner (decoration kept at authored size)
 			// then has a relative scale of 1 and is not sliced again.
 			const scale = this._getScale9RelativeScale(_scale9Container);
-			this._scale9Used = true;
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
@@ -445,8 +435,6 @@ export class _Render_Shape extends _Render_RenderableBase {
 				scale.y)
 			);
 		}
-
-		this._scale9Used = false;
 
 		const container = (<IRenderContainer> this.entity.node.container);
 		const elements = container.animator
@@ -535,70 +523,6 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return relative.decompose()[2];
 	}
 
-	private _unionScale9VertexBounds(node: ContainerNode, target: Box): Box {
-		const root = this.entity.node;
-
-		// Transform from this descendant node into the node being sliced.
-		let m: Matrix3D = null;
-		if (node !== root) {
-			m = node.getMatrix3D().clone();
-			m.append(root.getInverseMatrix3D());
-		}
-		const graphics = (<any> node.container)._graphics;
-		if (graphics) {
-			for (let i = 0; ; i++) {
-				const shape: Shape = graphics.getShapeAt(i);
-				if (!shape)
-					break;
-
-				target = this._unionShapeVertexBounds(shape, node, m, target);
-			}
-		}
-
-		for (let i = 0; ; i++) {
-			const child = node.getChildAt(i);
-			if (!child)
-				break;
-
-			target = this._unionScale9VertexBounds(child, target);
-		}
-
-		return target;
-	}
-
-	private _unionShapeVertexBounds(shape: Shape, node: ContainerNode, matrix: Matrix3D, target: Box): Box {
-		const elements = shape.elements;
-		const count = shape.count || elements.numElements || elements.numVertices;
-
-		if (elements instanceof LineElements) {
-			// Strokes of child objects stay in the bounds, as in the node bounds.
-			// Only the stroke of this object's own paths is left out.
-			const thickness = node === this.entity.node
-				? new Vector3D()
-				: elements.getThicknessScale((<RenderEntity> this._pool).renderer.view, node, true);
-
-			return LineElementsUtils.getBoxBounds(
-				elements.positions,
-				<any> elements.indices,
-				matrix,
-				thickness,
-				null,
-				target,
-				count,
-				shape.offset);
-		}
-
-		return elements.getBoxBounds(
-			(<RenderEntity> this._pool).renderer.view,
-			this.entity.node,
-			false,
-			matrix,
-			null,
-			target,
-			count,
-			shape.offset);
-	}
-
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
 
 		if (!this._scale9Elements) {
@@ -618,25 +542,27 @@ export class _Render_Shape extends _Render_RenderableBase {
 				shape.style.uvMatrix = null;
 			}
 
-			const bounds = PickGroup.getPool((<RenderEntity> this._pool).renderer.view)
-				.getBoundsPicker(this.entity.node)
-				.getBoxBounds(this.entity.node, true, true);
+			const boundsPicker = PickGroup.getPool((<RenderEntity> this._pool).renderer.view)
+				.getBoundsPicker(this.entity.node);
+			// Clone so the origin correction does not write into the cached box.
+			const bounds = boundsPicker.getBoxBounds(this.entity.node, true, true).clone();
 
-			// The node bounds grow by half the stroke on every side. That padding
-			// moves the bounds origin away from the path, and the origin is added
-			// back unscaled after the division by scale, which pushes the sliced
-			// border away from a counter-scaled child border. Move the origin to
-			// the path vertices and keep the stroke-inclusive size, which sets the
-			// far edges. Only do this when the padding pushes the origin past the
-			// registration point (bounds origin negative, path starting at or
-			// after 0); content drawn at negative coordinates keeps its origin.
-			const vertexBounds = this._unionScale9VertexBounds(this.entity.node, null);
-			if (vertexBounds) {
-				if (bounds.x < 0 && vertexBounds.x >= 0)
-					bounds.x = vertexBounds.x;
-				if (bounds.y < 0 && vertexBounds.y >= 0)
-					bounds.y = vertexBounds.y;
-			}
+			// The stroke-inclusive bounds grow by half the stroke on every side.
+			// That padding moves the bounds origin away from the path, and the
+			// origin is added back unscaled after the division by scale, which
+			// pushes the sliced border away from a counter-scaled child border.
+			// Move the origin to the path box (this node's pickables without
+			// stroke, descendants with stroke) and keep the stroke-inclusive
+			// size, which sets the far edges. Only do this when the padding
+			// pushes the origin past the registration point (bounds origin
+			// negative, path origin at or after 0); content drawn at negative
+			// coordinates keeps its origin. The path box is cached on the
+			// bounds picker from each PickEntity's cached oriented boxes.
+			const strokeFree = boundsPicker.getOriginBox();
+			if (bounds.x < 0 && strokeFree.x >= 0)
+				bounds.x = strokeFree.x;
+			if (bounds.y < 0 && strokeFree.y >= 0)
+				bounds.y = strokeFree.y;
 
 			const grid = scale9Grid.clone();
 
@@ -717,6 +643,24 @@ export class _Render_Shape extends _Render_RenderableBase {
  */
 export class _Pick_Shape extends _Pick_PickableBase {
 
+	// One cached box per strokeFlag, matching PickEntity.
+	private _boxBounds: Box[] = [];
+	private _boxBoundsDirty: boolean[] = [true, true];
+
+	public onClear(): void {
+		this._boxBounds = [];
+		this._boxBoundsDirty = [true, true];
+
+		super.onClear();
+	}
+
+	public _onInvalidateElements(): void {
+		this._boxBoundsDirty[0] = true;
+		this._boxBoundsDirty[1] = true;
+
+		super._onInvalidateElements();
+	}
+
 	public hitTestPoint(x: number, y: number, z: number): boolean {
 		const box: Box = this.getBoxBounds();
 		const shape = <Shape> this.pickable;
@@ -754,22 +698,25 @@ export class _Pick_Shape extends _Pick_PickableBase {
 				shape.offset,
 			);
 
-		if (this._orientedBoxBoundsDirty) {
-			this._orientedBoxBoundsDirty = false;
+		const strokeIndex: number = strokeFlag ? 1 : 0;
 
-			this._orientedBoxBounds = shape.elements.getBoxBounds(
+		if (this._boxBoundsDirty[strokeIndex]) {
+			this._boxBoundsDirty[strokeIndex] = false;
+
+			this._boxBounds[strokeIndex] = shape.elements.getBoxBounds(
 				(<PickEntity> this._pool).pickPool.view,
 				(<PickEntity> this._pool).node,
 				strokeFlag,
 				null,
-				this._orientedBoxBounds,
+				this._boxBounds[strokeIndex],
 				null,
 				shape.count,
 				shape.offset,
 			);
 		}
 
-		if (this._orientedBoxBounds != null) target = this._orientedBoxBounds.union(target, target || cache);
+		if (this._boxBounds[strokeIndex] != null)
+			target = this._boxBounds[strokeIndex].union(target, target || cache);
 
 		return target;
 	}
