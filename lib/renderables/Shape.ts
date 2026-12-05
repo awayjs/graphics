@@ -376,6 +376,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scaleX: number;
 	private _scaleY: number;
 	private _scale9Elements: ElementsBase;
+	private _scale9Grid: Rectangle = null;
 	private static _scale9OwnerMatrix: Matrix3D = new Matrix3D();
 
 	/**
@@ -512,6 +513,17 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
 
+		// Re-slice when the grid used last time differs in x, y, width or height.
+		if (this._scale9Elements
+			&& (this._scale9Grid.x != scale9Grid.x
+				|| this._scale9Grid.y != scale9Grid.y
+				|| this._scale9Grid.width != scale9Grid.width
+				|| this._scale9Grid.height != scale9Grid.height)) {
+			this._scale9Elements = null;
+			this._scaleX = null;
+			this._scaleY = null;
+		}
+
 		if (!this._scale9Elements) {
 			let uvMatrix: Matrix = null;
 			let generateUV: boolean = false;
@@ -575,6 +587,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 			this._scale9Elements = shape.elements.prepareScale9(
 					<any>bounds, grid, true, generateUV, uvMatrix);
+			this._scale9Grid = scale9Grid.clone();
 
 			// The scale9 line clone has to keep the source half thickness
 			// and scale mode; half_thickness and thicknessScale are then
