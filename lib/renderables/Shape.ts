@@ -538,18 +538,17 @@ export class _Render_Shape extends _Render_RenderableBase {
 			// That padding moves the bounds origin away from the path, and the
 			// origin is added back unscaled after the division by scale, which
 			// pushes the sliced border away from a counter-scaled child border.
-			// Move the origin to the path box (this node's pickables without
-			// stroke, descendants with stroke) and keep the stroke-inclusive
+			// Move the origin to the path box (strokeFlag false measures every
+			// stroke path at zero thickness) and keep the stroke-inclusive
 			// size, which sets the far edges. Only do this when the padding
 			// pushes the origin past the registration point (bounds origin
 			// negative, path origin at or after 0); content drawn at negative
-			// coordinates keeps its origin. The path box is cached on the
-			// bounds picker from each PickEntity's cached oriented boxes.
-			const strokeFree = boundsPicker.getOriginBox();
-			if (bounds.x < 0 && strokeFree.x >= 0)
-				bounds.x = strokeFree.x;
-			if (bounds.y < 0 && strokeFree.y >= 0)
-				bounds.y = strokeFree.y;
+			// coordinates keeps its origin.
+			const pathBox = boundsPicker.getBoxBounds(this.entity.node, false, true);
+			if (bounds.x < 0 && pathBox.x >= 0)
+				bounds.x = pathBox.x;
+			if (bounds.y < 0 && pathBox.y >= 0)
+				bounds.y = pathBox.y;
 
 			const grid = scale9Grid.clone();
 
@@ -630,7 +629,8 @@ export class _Render_Shape extends _Render_RenderableBase {
  */
 export class _Pick_Shape extends _Pick_PickableBase {
 
-	// One cached box per strokeFlag, matching PickEntity.
+	// One cached box per strokeFlag, matching PickEntity: index 0 measures
+	// stroke paths at zero thickness, index 1 includes rendered thickness.
 	private _boxBounds: Box[] = [];
 	private _boxBoundsDirty: boolean[] = [true, true];
 
