@@ -639,32 +639,6 @@ export class _Render_Shape extends _Render_RenderableBase {
  */
 export class _Pick_Shape extends _Pick_PickableBase {
 
-	// The inherited _orientedBoxBounds holds the box with rendered stroke
-	// thickness. TriangleElements ignore strokeFlag, so they only ever use
-	// that one box. Only LineElements need a second box, which measures
-	// stroke paths at zero thickness, so it is only filled for them.
-	private _orientedPathBoxBounds: Box;
-	private _orientedPathBoxBoundsDirty: boolean = true;
-
-	public onInvalidate(): void {
-		this._orientedPathBoxBoundsDirty = true;
-
-		super.onInvalidate();
-	}
-
-	public onClear(): void {
-		this._orientedPathBoxBounds = null;
-		this._orientedPathBoxBoundsDirty = true;
-
-		super.onClear();
-	}
-
-	public _onInvalidateElements(): void {
-		this._orientedPathBoxBoundsDirty = true;
-
-		super._onInvalidateElements();
-	}
-
 	public hitTestPoint(x: number, y: number, z: number): boolean {
 		const box: Box = this.getBoxBounds();
 		const shape = <Shape> this.pickable;
@@ -702,46 +676,27 @@ export class _Pick_Shape extends _Pick_PickableBase {
 				shape.offset,
 			);
 
-		// Zero thickness stroke paths (LineElements only).
-		if (!strokeFlag && shape.elements instanceof LineElements) {
-			if (this._orientedPathBoxBoundsDirty) {
-				this._orientedPathBoxBoundsDirty = false;
+		// TriangleElements ignore strokeFlag, so they only fill slot 1.
+		// LineElements also fill slot 0, which measures stroke paths at zero thickness.
+		const strokeIndex: number = (!strokeFlag && shape.elements instanceof LineElements) ? 0 : 1;
 
-				this._orientedPathBoxBounds = shape.elements.getBoxBounds(
-					(<PickEntity> this._pool).pickPool.view,
-					(<PickEntity> this._pool).node,
-					false,
-					null,
-					this._orientedPathBoxBounds,
-					null,
-					shape.count,
-					shape.offset,
-				);
-			}
+		if (this._orientedBoxBoundsDirty[strokeIndex]) {
+			this._orientedBoxBoundsDirty[strokeIndex] = false;
 
-			if (this._orientedPathBoxBounds != null)
-				target = this._orientedPathBoxBounds.union(target, target || cache);
-
-			return target;
-		}
-
-		if (this._orientedBoxBoundsDirty) {
-			this._orientedBoxBoundsDirty = false;
-
-			this._orientedBoxBounds = shape.elements.getBoxBounds(
+			this._orientedBoxBounds[strokeIndex] = shape.elements.getBoxBounds(
 				(<PickEntity> this._pool).pickPool.view,
 				(<PickEntity> this._pool).node,
-				true,
+				strokeIndex === 1,
 				null,
-				this._orientedBoxBounds,
+				this._orientedBoxBounds[strokeIndex],
 				null,
 				shape.count,
 				shape.offset,
 			);
 		}
 
-		if (this._orientedBoxBounds != null)
-			target = this._orientedBoxBounds.union(target, target || cache);
+		if (this._orientedBoxBounds[strokeIndex] != null)
+			target = this._orientedBoxBounds[strokeIndex].union(target, target || cache);
 
 		return target;
 	}
