@@ -377,7 +377,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 	private _scaleY: number;
 	private _scale9Elements: ElementsBase;
 	private _scale9Grid: Rectangle = null;
-	private static _scale9OwnerMatrix: Matrix3D = new Matrix3D();
+	private static _scale9RelativeMatrix: Matrix3D = new Matrix3D();
 
 	/**
 	 * //TODO
@@ -410,11 +410,12 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._count = shape.count;
 
 		const _scale9Container: IContainer = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
-		if (_scale9Container && this._scale9Applies(_scale9Container)) {
+		const ownerNode: ContainerNode = _scale9Container && this._getScale9OwnerNode(_scale9Container);
+		if (ownerNode && this._scale9Applies(ownerNode)) {
 			// Scale from the scale9 owner down to this shape. A child that
 			// counter-scales the owner (decoration kept at authored size)
 			// then has a relative scale of 1 and is not sliced again.
-			const scale = this._getScale9RelativeScale(_scale9Container);
+			const scale = this._getScale9RelativeScale(ownerNode);
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
@@ -454,7 +455,22 @@ export class _Render_Shape extends _Render_RenderableBase {
 			: MaterialUtils.getDefaultTextureMaterial();
 	}
 
-	private _scale9Applies(owner: IContainer): boolean {
+	// The scale9 owner's node on this shape's node chain. A cached or filtered
+	// owner appears twice (its local node, whose own transform is disabled,
+	// then the node it was cached from), so take the outermost one.
+	private _getScale9OwnerNode(owner: IContainer): ContainerNode {
+		let node: ContainerNode = this.entity.node;
+
+		while (node.container !== owner)
+			node = node.parent;
+
+		while (node.parent?.container === owner)
+			node = node.parent;
+
+		return node;
+	}
+
+	private _scale9Applies(ownerNode: ContainerNode): boolean {
 		const shape: Shape = <Shape> this.renderable;
 
 		// When ADVANCED_9SLICE is false (default), bitmap fills are scaled
@@ -467,15 +483,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 		// true, that owner is still sliced. Use the owner's concatenated
 		// transform so a rotated or flipped ancestor counts as well.
 		if (!Settings.ADVANCED_9SLICE) {
-			const m = _Render_Shape._scale9OwnerMatrix;
-			m.identity();
-			let container: IContainer = owner;
-			while (container) {
-				m.append(container.transform.matrix3D);
-				container = container.parent;
-			}
-
-			const raw = m._rawData;
+			const raw = ownerNode.getMatrix3D()._rawData;
 			const a = raw[0];
 			const b = raw[1];
 			const c = raw[4];
@@ -491,40 +499,29 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return true;
 	}
 
-	private _getScale9RelativeScale(owner: IContainer): Vector3D {
-		const relative = new Matrix3D();
-		let container: IContainer = this.entity.node.container;
+	private _getScale9RelativeScale(ownerNode: ContainerNode): Vector3D {
+		const relative = _Render_Shape._scale9RelativeMatrix;
 
-		// Compose the local transforms from this shape up to the scale9 owner.
-		// Container transforms are used instead of node matrices: a cached or
-		// filtered object is drawn through a local node whose own transform is
-		// disabled, which would drop the owner scale and skip 9-slice.
-		while (container) {
-			relative.append(container.transform.matrix3D);
+		// getMatrix3D returns the node's cached matrix, so copy it into the
+		// scratch matrix before appending.
+		relative.copyFrom(this.entity.node.getMatrix3D());
 
-			if (container === owner)
-				break;
-
-			container = container.parent;
-		}
+		// Taking the owner's parent out of the concatenated transform keeps
+		// the owner's own scale in the result. A root owner has no parent.
+		if (ownerNode.parent)
+			relative.append(ownerNode.parent.getInverseMatrix3D());
 
 		return relative.decompose()[2];
 	}
 
 	public updateScale9 (scale9Grid: Rectangle, scaleX: number, scaleY: number): ElementsBase {
 
-		// Re-slice when the grid used last time differs in x, y, width or height.
-		if (this._scale9Elements
-			&& (this._scale9Grid.x != scale9Grid.x
-				|| this._scale9Grid.y != scale9Grid.y
-				|| this._scale9Grid.width != scale9Grid.width
-				|| this._scale9Grid.height != scale9Grid.height)) {
-			this._scale9Elements = null;
+		// Slice on the first call, and again when the grid used for the last
+		// slice has changed.
+		if (!this._scale9Elements || !this._scale9Grid.equals(scale9Grid)) {
 			this._scaleX = null;
 			this._scaleY = null;
-		}
 
-		if (!this._scale9Elements) {
 			let uvMatrix: Matrix = null;
 			let generateUV: boolean = false;
 			const shape = <Shape> this.renderable;
@@ -642,21 +639,28 @@ export class _Render_Shape extends _Render_RenderableBase {
  */
 export class _Pick_Shape extends _Pick_PickableBase {
 
-	// One cached box per strokeFlag, matching PickEntity: index 0 measures
-	// stroke paths at zero thickness, index 1 includes rendered thickness.
-	private _boxBounds: Box[] = [];
-	private _boxBoundsDirty: boolean[] = [true, true];
+	// The inherited _orientedBoxBounds holds the box with rendered stroke
+	// thickness. TriangleElements ignore strokeFlag, so they only ever use
+	// that one box. Only LineElements need a second box, which measures
+	// stroke paths at zero thickness, so it is only filled for them.
+	private _orientedPathBoxBounds: Box;
+	private _orientedPathBoxBoundsDirty: boolean = true;
+
+	public onInvalidate(): void {
+		this._orientedPathBoxBoundsDirty = true;
+
+		super.onInvalidate();
+	}
 
 	public onClear(): void {
-		this._boxBounds = [];
-		this._boxBoundsDirty = [true, true];
+		this._orientedPathBoxBounds = null;
+		this._orientedPathBoxBoundsDirty = true;
 
 		super.onClear();
 	}
 
 	public _onInvalidateElements(): void {
-		this._boxBoundsDirty[0] = true;
-		this._boxBoundsDirty[1] = true;
+		this._orientedPathBoxBoundsDirty = true;
 
 		super._onInvalidateElements();
 	}
@@ -698,25 +702,46 @@ export class _Pick_Shape extends _Pick_PickableBase {
 				shape.offset,
 			);
 
-		const strokeIndex: number = strokeFlag ? 1 : 0;
+		// Zero thickness stroke paths (LineElements only).
+		if (!strokeFlag && shape.elements instanceof LineElements) {
+			if (this._orientedPathBoxBoundsDirty) {
+				this._orientedPathBoxBoundsDirty = false;
 
-		if (this._boxBoundsDirty[strokeIndex]) {
-			this._boxBoundsDirty[strokeIndex] = false;
+				this._orientedPathBoxBounds = shape.elements.getBoxBounds(
+					(<PickEntity> this._pool).pickPool.view,
+					(<PickEntity> this._pool).node,
+					false,
+					null,
+					this._orientedPathBoxBounds,
+					null,
+					shape.count,
+					shape.offset,
+				);
+			}
 
-			this._boxBounds[strokeIndex] = shape.elements.getBoxBounds(
+			if (this._orientedPathBoxBounds != null)
+				target = this._orientedPathBoxBounds.union(target, target || cache);
+
+			return target;
+		}
+
+		if (this._orientedBoxBoundsDirty) {
+			this._orientedBoxBoundsDirty = false;
+
+			this._orientedBoxBounds = shape.elements.getBoxBounds(
 				(<PickEntity> this._pool).pickPool.view,
 				(<PickEntity> this._pool).node,
-				strokeFlag,
+				true,
 				null,
-				this._boxBounds[strokeIndex],
+				this._orientedBoxBounds,
 				null,
 				shape.count,
 				shape.offset,
 			);
 		}
 
-		if (this._boxBounds[strokeIndex] != null)
-			target = this._boxBounds[strokeIndex].union(target, target || cache);
+		if (this._orientedBoxBounds != null)
+			target = this._orientedBoxBounds.union(target, target || cache);
 
 		return target;
 	}
