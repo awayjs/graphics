@@ -409,8 +409,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 		this._offset = shape.offset;
 		this._count = shape.count;
 
-		const _scale9Container: IContainer = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
-		const ownerNode: ContainerNode = _scale9Container && this._getScale9OwnerNode(_scale9Container);
+		const ownerNode: ContainerNode = this.entity.node.getScale9Container(Settings.ADVANCED_9SLICE);
 		if (ownerNode && this._scale9Applies(ownerNode)) {
 			// Scale from the scale9 owner down to this shape. A child that
 			// counter-scales the owner (decoration kept at authored size)
@@ -419,7 +418,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 
 			return this._stage.abstractions
 				.getAbstraction<_Stage_ElementsBase>(this.updateScale9(
-				_scale9Container.scale9Grid,
+				ownerNode.container.scale9Grid,
 				scale.x,
 				scale.y)
 			);
@@ -453,21 +452,6 @@ export class _Render_Shape extends _Render_RenderableBase {
 		return this.stageElements.elements instanceof LineElements
 			? MaterialUtils.getDefaultColorMaterial()
 			: MaterialUtils.getDefaultTextureMaterial();
-	}
-
-	// The scale9 owner's node on this shape's node chain. A cached or filtered
-	// owner appears twice (its local node, whose own transform is disabled,
-	// then the node it was cached from), so take the outermost one.
-	private _getScale9OwnerNode(owner: IContainer): ContainerNode {
-		let node: ContainerNode = this.entity.node;
-
-		while (node.container !== owner)
-			node = node.parent;
-
-		while (node.parent?.container === owner)
-			node = node.parent;
-
-		return node;
 	}
 
 	private _scale9Applies(ownerNode: ContainerNode): boolean {
