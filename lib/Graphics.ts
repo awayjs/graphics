@@ -1802,7 +1802,7 @@ export class Graphics extends AssetBase {
 		color: number /*int*/ = 0,
 		alpha: number = 1,
 		pixelHinting: boolean = false,
-		scaleMode: LineScaleMode = null,
+		scaleMode: LineScaleMode = LineScaleMode.NORMAL,
 		capstyle: CapsStyle = CapsStyle.NONE,
 		jointstyle: JointStyle = JointStyle.MITER,
 		miterLimit: number = 100
@@ -1827,7 +1827,8 @@ export class Graphics extends AssetBase {
 				thickness,
 				jointstyle,
 				capstyle,
-				miterLimit
+				miterLimit,
+				scaleMode
 			)
 			: null;
 
