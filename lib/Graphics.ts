@@ -402,6 +402,10 @@ export class Graphics extends AssetBase {
 			return false;
 		}
 
+		// reused shapes get a new style, so drop the old one and the images it holds
+		shape.style = null;
+		shape.originalFillStyle = null;
+
 		if (canPooledTriangle) {
 			return this._rFillPool.store(shape);
 		}
