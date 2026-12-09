@@ -1519,13 +1519,12 @@ export class Graphics extends AssetBase {
 
 		if (this._lineStyle) {
 			this._lineStyle = this._lineStyle.clone();
-			this._lineStyle.fillStyle = new GraphicsFillStyle<BitmapFillStyle>(
-				new BitmapFillStyle(
-					bitmap,
-					matrix,
-					repeat,
-					smooth)
-			);
+			// Strokes unpack the fill style itself, as lineGradientStyle does.
+			this._lineStyle.fillStyle = new BitmapFillStyle(
+				bitmap,
+				matrix,
+				repeat,
+				smooth);
 		}
 
 		this._updateLinePath();
