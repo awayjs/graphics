@@ -591,11 +591,6 @@ export class Graphics extends AssetBase {
 		if (this._fillStyle)
 			this.endFill();
 
-		// The drawing keeps using this bitmap after the script drops its
-		// BitmapData, so the image must hold its adapter strongly instead of
-		// disposing itself when that adapter is collected.
-		bitmap.unuseWeakRef();
-
 		if (!this._bitmapFillPool) {
 			this._bitmapFillPool = {};
 		}
@@ -1521,9 +1516,6 @@ export class Graphics extends AssetBase {
 
 		if (!bitmap)
 			return;
-
-		// Same as bitmap fills: the stroke keeps using this bitmap.
-		bitmap.unuseWeakRef();
 
 		if (this._lineStyle) {
 			this._lineStyle = this._lineStyle.clone();
