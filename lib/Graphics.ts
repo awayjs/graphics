@@ -402,6 +402,10 @@ export class Graphics extends AssetBase {
 			return false;
 		}
 
+		// reused shapes get a new style, so drop the old one and the images it holds
+		shape.style = null;
+		shape.originalFillStyle = null;
+
 		if (canPooledTriangle) {
 			return this._rFillPool.store(shape);
 		}
@@ -467,6 +471,10 @@ export class Graphics extends AssetBase {
 		this._drawingDirty = false;
 		this._lineStyle = null;
 		this._fillStyle = null;
+
+		// Bitmap fills are only reused within one drawing; dropping them here
+		// lets bitmaps used by earlier drawings be collected.
+		this._bitmapFillPool = null;
 	}
 
 	/**
@@ -474,8 +482,6 @@ export class Graphics extends AssetBase {
 	 */
 	public dispose(): void {
 		this.clear();
-
-		this._bitmapFillPool = null;
 
 		/* we can not release shapes for this, it was a store elements that can be reused then */
 
@@ -1517,13 +1523,12 @@ export class Graphics extends AssetBase {
 
 		if (this._lineStyle) {
 			this._lineStyle = this._lineStyle.clone();
-			this._lineStyle.fillStyle = new GraphicsFillStyle<BitmapFillStyle>(
-				new BitmapFillStyle(
-					bitmap,
-					matrix,
-					repeat,
-					smooth)
-			);
+			// Strokes unpack the fill style itself, as lineGradientStyle does.
+			this._lineStyle.fillStyle = new BitmapFillStyle(
+				bitmap,
+				matrix,
+				repeat,
+				smooth);
 		}
 
 		this._updateLinePath();
