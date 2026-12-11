@@ -13,7 +13,8 @@ export class GraphicsStrokeStyle <T extends IFillStyle> implements IStyleData {
 		public  jointstyle: JointStyle = JointStyle.ROUND,
 		public  capstyle: CapsStyle = CapsStyle.SQUARE,
 		public  miterLimit: number = 10,
-		public  scaleMode: LineScaleMode = LineScaleMode.NORMAL
+		public  scaleMode: LineScaleMode = LineScaleMode.NORMAL,
+		public  keepScaleModeInScale9: boolean = false
 	) {}
 
 	public get half_thickness(): number {
@@ -25,6 +26,6 @@ export class GraphicsStrokeStyle <T extends IFillStyle> implements IStyleData {
 	}
 
 	public clone(): GraphicsStrokeStyle <T> {
-		return new GraphicsStrokeStyle(this.fillStyle, this.thickness, this.jointstyle, this.capstyle, this.miterLimit, this.scaleMode);
+		return new GraphicsStrokeStyle(this.fillStyle, this.thickness, this.jointstyle, this.capstyle, this.miterLimit, this.scaleMode, this.keepScaleModeInScale9);
 	}
 }

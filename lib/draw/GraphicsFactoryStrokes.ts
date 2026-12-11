@@ -71,6 +71,8 @@ export class GraphicsFactoryStrokes {
 				shape = Shape.getShape(elements, data.material, data.style);
 			}
 
+			shape.keepScaleModeInScale9 = style.keepScaleModeInScale9;
+
 			targetGraphics.addShapeInternal(shape);
 
 		}

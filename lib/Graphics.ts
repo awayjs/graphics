@@ -2359,6 +2359,7 @@ export class Graphics extends AssetBase {
 					shape.style,
 					shape.count,
 					shape.offset);
+				shape.keepScaleModeInScale9 = shapes[i].keepScaleModeInScale9;
 			}
 
 			shape.particleCollection = shapes[i].particleCollection;
