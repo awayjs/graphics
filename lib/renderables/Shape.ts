@@ -180,6 +180,8 @@ export class Shape<T extends ElementsBase = ElementsBase> extends AssetBase impl
 
 	public originalFillStyle: IFillStyle = null;
 
+	public keepScaleModeInScale9: boolean = false;
+
 	/**
 	 * Process per-triangle hit test - superslow for huge elements
 	 */
@@ -573,15 +575,16 @@ export class _Render_Shape extends _Render_RenderableBase {
 			// The scale9 line clone has to keep the source half thickness
 			// and scale mode; half_thickness and thicknessScale are then
 			// adjusted when the owner-relative scale is applied below.
-			// ADVANCED_9SLICE false (Flash): inside a scale9 owner the line
-			// scale mode is ignored, so every non-hairline stroke is NORMAL.
+			// ADVANCED_9SLICE false: inside a scale9 owner the line scale mode is
+			// ignored, so every non-hairline stroke is NORMAL, except a timeline
+			// stroke, which keeps its own scale mode.
 			// ADVANCED_9SLICE true: the stroke keeps its own LineScaleMode.
 			if (shape.elements instanceof LineElements && this._scale9Elements instanceof LineElements) {
 				const source = <LineElements> shape.elements;
 				const sliced = <LineElements> this._scale9Elements;
 				sliced.half_thickness = source.half_thickness;
 				sliced.thicknessScale = 1;
-				if (!Settings.ADVANCED_9SLICE && source.scaleMode != LineScaleMode.HAIRLINE)
+				if (!Settings.ADVANCED_9SLICE && !shape.keepScaleModeInScale9 && source.scaleMode != LineScaleMode.HAIRLINE)
 					sliced.scaleMode = LineScaleMode.NORMAL;
 			}
 		}
@@ -591,7 +594,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 			this._scaleY = scaleY;
 			this._scale9Elements.updateScale9(scaleX, scaleY);
 
-			// When ADVANCED_9SLICE is false, a non-hairline stroke uses NORMAL
+			// When ADVANCED_9SLICE is false, a NORMAL stroke uses NORMAL
 			// thickness computed without the owner-relative scale, so it
 			// follows only the scale above the owner (including the view).
 			// The renderer still applies NORMAL to the full concatenated
@@ -602,7 +605,7 @@ export class _Render_Shape extends _Render_RenderableBase {
 			if (this._scale9Elements instanceof LineElements) {
 				const source = <LineElements> (<Shape> this.renderable).elements;
 				const sliced = <LineElements> this._scale9Elements;
-				if (!Settings.ADVANCED_9SLICE && sliced.scaleMode != LineScaleMode.HAIRLINE) {
+				if (!Settings.ADVANCED_9SLICE && sliced.scaleMode == LineScaleMode.NORMAL) {
 					const rel = (Math.abs(scaleX) + Math.abs(scaleY)) / 2;
 					const ts = rel > 0 ? 1 / rel : 1;
 					sliced.thicknessScale = ts;

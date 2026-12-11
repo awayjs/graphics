@@ -185,7 +185,8 @@ export class SegmentedPath {
 				style.jointStyle,
 				style.startCapsStyle,
 				style.miterLimit,
-				scaleModeAWJ
+				scaleModeAWJ,
+				true
 			);
 		}
 
