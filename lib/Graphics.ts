@@ -1426,33 +1426,89 @@ export class Graphics extends AssetBase {
 	public drawTriangles(
 		vertices: ArrayLike<number>,
 		indices: ArrayLike<number /*int*/> = null,
-		uvtData: ArrayLike<number> = null, culling: TriangleCulling = null): void {
+		uvtData: ArrayLike<number> = null, culling: number = TriangleCulling.NONE): void {
 
 		// triangles are only drawn with a fill
 		if (!this._fillStyle)
 			return;
 
-		const numVertices = vertices.length / 2;
-		const count = indices ? indices.length : numVertices;
+		const numVertices = (vertices.length / 2) | 0;
+		const count = (indices ? indices.length : numVertices) - (indices ? indices.length : numVertices) % 3;
 
 		// uvtData has either (u, v) or (u, v, t) per vertex
-		const uvStride = uvtData ? uvtData.length / numVertices : 0;
+		const uvStride = uvtData ? (uvtData.length / numVertices) | 0 : 0;
+		const hasT = uvStride >= 3;
 
-		const positions = new Array<number>(count * 3);
-		const uvs = uvtData ? new Array<number>(count * 2) : null;
+		const positions: number[] = [];
+		const uvs: number[] = uvtData ? [] : null;
 
-		for (let i = 0; i < count; i++) {
-			const index = indices ? indices[i] : i;
+		for (let i = 0; i < count; i += 3) {
+			const i0 = indices ? indices[i] : i;
+			const i1 = indices ? indices[i + 1] : i + 1;
+			const i2 = indices ? indices[i + 2] : i + 2;
 
-			positions[i * 3] = vertices[index * 2];
-			positions[i * 3 + 1] = vertices[index * 2 + 1];
-			positions[i * 3 + 2] = 0;
+			const x0 = vertices[i0 * 2], y0 = vertices[i0 * 2 + 1];
+			const x1 = vertices[i1 * 2], y1 = vertices[i1 * 2 + 1];
+			const x2 = vertices[i2 * 2], y2 = vertices[i2 * 2 + 1];
 
-			if (uvs) {
-				uvs[i * 2] = uvtData[index * uvStride];
-				uvs[i * 2 + 1] = uvtData[index * uvStride + 1];
+			// positive orientation is clockwise on screen (y down)
+			if (culling) {
+				const orientation = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+
+				if (culling == TriangleCulling.POSITIVE ? orientation >= 0 : orientation <= 0)
+					continue;
+			}
+
+			if (!uvs) {
+				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
+				continue;
+			}
+
+			const u0 = uvtData[i0 * uvStride], v0 = uvtData[i0 * uvStride + 1];
+			const u1 = uvtData[i1 * uvStride], v1 = uvtData[i1 * uvStride + 1];
+			const u2 = uvtData[i2 * uvStride], v2 = uvtData[i2 * uvStride + 1];
+
+			const t0 = hasT ? uvtData[i0 * uvStride + 2] : 1;
+			const t1 = hasT ? uvtData[i1 * uvStride + 2] : 1;
+			const t2 = hasT ? uvtData[i2 * uvStride + 2] : 1;
+
+			const level = (hasT && t0 > 0 && t1 > 0 && t2 > 0)
+				? Graphics._getPerspectiveLevel(x0, y0, x1, y1, x2, y2, t0, t1, t2)
+				: 1;
+
+			if (level == 1) {
+				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
+				uvs.push(u0, v0, u1, v1, u2, v2);
+				continue;
+			}
+
+			// perspective-correct uvs: split into level * level affine triangles,
+			// interpolating u * t, v * t and t linearly in screen space
+			const step = 1 / level;
+			for (let a = 0; a < level; a++) {
+				for (let b = 0; b < level - a; b++) {
+					for (let k = 0; k < 2; k++) {
+						// k = 0: upright triangle, k = 1: inverted triangle (not on the last diagonal)
+						if (k == 1 && a + b == level - 1)
+							break;
+
+						for (let c = 0; c < 3; c++) {
+							const w1 = (k == 0 ? (c == 1 ? a + 1 : a) : (c == 2 ? a : a + 1)) * step;
+							const w2 = (k == 0 ? (c == 2 ? b + 1 : b) : (c == 0 ? b : b + 1)) * step;
+							const w0 = 1 - w1 - w2;
+							const tw0 = w0 * t0, tw1 = w1 * t1, tw2 = w2 * t2;
+							const t = tw0 + tw1 + tw2;
+
+							positions.push(w0 * x0 + w1 * x1 + w2 * x2, w0 * y0 + w1 * y1 + w2 * y2, 0);
+							uvs.push((tw0 * u0 + tw1 * u1 + tw2 * u2) / t, (tw0 * v0 + tw1 * v1 + tw2 * v2) / t);
+						}
+					}
+				}
 			}
 		}
+
+		if (!positions.length)
+			return;
 
 		const elements = new TriangleElements();
 		elements.setPositions(positions);
@@ -1474,6 +1530,27 @@ export class Graphics extends AssetBase {
 		shape.originalFillStyle = this._fillStyle.fillStyle;
 
 		this.addShape(shape);
+	}
+
+	/**
+	 * Number of subdivisions per edge needed to keep the affine error of a
+	 * perspective (uvt) triangle under about half a pixel.
+	 */
+	private static _getPerspectiveLevel(
+		x0: number, y0: number, x1: number, y1: number, x2: number, y2: number,
+		t0: number, t1: number, t2: number): number {
+
+		const ratio = Math.max(t0, t1, t2) / Math.min(t0, t1, t2) - 1;
+
+		if (ratio < 0.001)
+			return 1;
+
+		const size = Math.sqrt(Math.max(
+			(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
+			(x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
+			(x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
+
+		return Math.min(16, Math.max(1, Math.ceil(Math.sqrt(size * ratio / 2))));
 	}
 
 	/**

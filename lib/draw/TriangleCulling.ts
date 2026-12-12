@@ -23,16 +23,16 @@ export class TriangleCulling {
 	/**
 	 * Specifies culling of all triangles facing toward the current view point.
 	 */
-	public static NEGATIVE: string = 'negative';
+	public static NEGATIVE: number = 2;
 
 	/**
 	 * Specifies no culling. All triangles in the path are rendered.
 	 */
-	public static NONE: string = 'none';
+	public static NONE: number = 0;
 
 	/**
 	 * Specifies culling of all triangles facing away from the current view
 	 * point. This is also known as backface culling.
 	 */
-	public static POSITIVE: string = 'positive';
+	public static POSITIVE: number = 1;
 }
