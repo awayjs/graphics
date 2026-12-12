@@ -1428,19 +1428,38 @@ export class Graphics extends AssetBase {
 		indices: ArrayLike<number /*int*/> = null,
 		uvtData: ArrayLike<number> = null, culling: number = TriangleCulling.NONE): void {
 
-		// triangles are only drawn with a fill
-		if (!this._fillStyle)
+		// with uvtData, Flash only draws bitmap fills
+		const bitmapFill = !!this._fillStyle
+			&& this._fillStyle.fillStyle.data_type == BitmapFillStyle.data_type;
+
+		if (uvtData && this._fillStyle && !bitmapFill)
+			return;
+
+		if (!this._fillStyle && !this._active_stroke_path)
 			return;
 
 		const numVertices = (vertices.length / 2) | 0;
-		const count = (indices ? indices.length : numVertices) - (indices ? indices.length : numVertices) % 3;
+		const n = indices ? indices.length : numVertices;
+		let count = n - n % 3;
 
-		// uvtData has either (u, v) or (u, v, t) per vertex
-		const uvStride = uvtData ? (uvtData.length / numVertices) | 0 : 0;
+		// Flash stops at the first triangle with an out-of-range index
+		if (indices) {
+			for (let i = 0; i < count; i++) {
+				if (indices[i] < 0 || indices[i] >= numVertices) {
+					count = i - i % 3;
+					break;
+				}
+			}
+		}
+
+		// uvtData has either (u, v) or (u, v, t) per vertex, used by bitmap fills only
+		const uvs: number[] = uvtData && bitmapFill ? [] : null;
+		const uvStride = uvs ? (uvtData.length / numVertices) | 0 : 0;
 		const hasT = uvStride >= 3;
 
 		const positions: number[] = [];
-		const uvs: number[] = uvtData ? [] : null;
+		const stroke = this._active_stroke_path;
+		const grid: number[] = [];
 
 		for (let i = 0; i < count; i += 3) {
 			const i0 = indices ? indices[i] : i;
@@ -1459,6 +1478,16 @@ export class Graphics extends AssetBase {
 					continue;
 			}
 
+			if (stroke) {
+				stroke.moveTo(x0, y0);
+				stroke.lineTo(x1, y1);
+				stroke.lineTo(x2, y2);
+				stroke.lineTo(x0, y0);
+			}
+
+			if (!this._fillStyle)
+				continue;
+
 			if (!uvs) {
 				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
 				continue;
@@ -1472,9 +1501,21 @@ export class Graphics extends AssetBase {
 			const t1 = hasT ? uvtData[i1 * uvStride + 2] : 1;
 			const t2 = hasT ? uvtData[i2 * uvStride + 2] : 1;
 
-			const level = (hasT && t0 > 0 && t1 > 0 && t2 > 0)
-				? Graphics._getPerspectiveLevel(x0, y0, x1, y1, x2, y2, t0, t1, t2)
-				: 1;
+			// subdivisions per edge to keep the perspective (uvt) error under about half a pixel
+			let level = 1;
+
+			if (hasT && t0 > 0 && t1 > 0 && t2 > 0) {
+				const ratio = Math.max(t0, t1, t2) / Math.min(t0, t1, t2) - 1;
+
+				if (ratio >= 0.001) {
+					const size = Math.sqrt(Math.max(
+						(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
+						(x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
+						(x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
+
+					level = Math.min(16, Math.max(1, Math.ceil(Math.sqrt(size * ratio / 2))));
+				}
+			}
 
 			if (level == 1) {
 				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
@@ -1482,33 +1523,51 @@ export class Graphics extends AssetBase {
 				continue;
 			}
 
-			// perspective-correct uvs: split into level * level affine triangles,
-			// interpolating u * t, v * t and t linearly in screen space
-			const step = 1 / level;
+			// perspective-correct uvs: build the grid vertices once, storing x, y, u, v
+			// grid index of (a, b) is row start a * (level + 1) - a * (a - 1) / 2 + b
+			grid.length = 0;
+
+			for (let a = 0; a <= level; a++) {
+				for (let b = 0; b <= level - a; b++) {
+					const w1 = a / level, w2 = b / level, w0 = 1 - w1 - w2;
+					const tw0 = w0 * t0, tw1 = w1 * t1, tw2 = w2 * t2;
+					const t = tw0 + tw1 + tw2;
+
+					grid.push(
+						w0 * x0 + w1 * x1 + w2 * x2,
+						w0 * y0 + w1 * y1 + w2 * y2,
+						(tw0 * u0 + tw1 * u1 + tw2 * u2) / t,
+						(tw0 * v0 + tw1 * v1 + tw2 * v2) / t);
+				}
+			}
+
 			for (let a = 0; a < level; a++) {
+				const row = a * (level + 1) - a * (a - 1) / 2;
+				const nextRow = row + level + 1 - a;
+
 				for (let b = 0; b < level - a; b++) {
-					for (let k = 0; k < 2; k++) {
-						// k = 0: upright triangle, k = 1: inverted triangle (not on the last diagonal)
-						if (k == 1 && a + b == level - 1)
-							break;
+					// upright triangle
+					Graphics._pushGridVertex(grid, row + b, positions, uvs);
+					Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
+					Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
 
-						for (let c = 0; c < 3; c++) {
-							const w1 = (k == 0 ? (c == 1 ? a + 1 : a) : (c == 2 ? a : a + 1)) * step;
-							const w2 = (k == 0 ? (c == 2 ? b + 1 : b) : (c == 0 ? b : b + 1)) * step;
-							const w0 = 1 - w1 - w2;
-							const tw0 = w0 * t0, tw1 = w1 * t1, tw2 = w2 * t2;
-							const t = tw0 + tw1 + tw2;
-
-							positions.push(w0 * x0 + w1 * x1 + w2 * x2, w0 * y0 + w1 * y1 + w2 * y2, 0);
-							uvs.push((tw0 * u0 + tw1 * u1 + tw2 * u2) / t, (tw0 * v0 + tw1 * v1 + tw2 * v2) / t);
-						}
+					// inverted triangle (not on the last diagonal)
+					if (b < level - a - 1) {
+						Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
+						Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
+						Graphics._pushGridVertex(grid, nextRow + b + 1, positions, uvs);
 					}
 				}
 			}
 		}
 
-		if (!positions.length)
+		if (stroke)
+			this._drawingDirty = true;
+
+		if (!positions.length) {
+			this.invalidate();
 			return;
+		}
 
 		const elements = new TriangleElements();
 		elements.setPositions(positions);
@@ -1523,7 +1582,7 @@ export class Graphics extends AssetBase {
 		// uvs replace the fill matrix
 		if (uvs) {
 			elements.setUVs(uvs);
-			data.style && (data.style.uvMatrix = null);
+			data.style.uvMatrix = null;
 		}
 
 		const shape = Shape.getShape(elements, data.material, data.style);
@@ -1532,25 +1591,10 @@ export class Graphics extends AssetBase {
 		this.addShape(shape);
 	}
 
-	/**
-	 * Number of subdivisions per edge needed to keep the affine error of a
-	 * perspective (uvt) triangle under about half a pixel.
-	 */
-	private static _getPerspectiveLevel(
-		x0: number, y0: number, x1: number, y1: number, x2: number, y2: number,
-		t0: number, t1: number, t2: number): number {
-
-		const ratio = Math.max(t0, t1, t2) / Math.min(t0, t1, t2) - 1;
-
-		if (ratio < 0.001)
-			return 1;
-
-		const size = Math.sqrt(Math.max(
-			(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
-			(x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
-			(x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
-
-		return Math.min(16, Math.max(1, Math.ceil(Math.sqrt(size * ratio / 2))));
+	private static _pushGridVertex(grid: number[], index: number, positions: number[], uvs: number[]): void {
+		const o = index * 4;
+		positions.push(grid[o], grid[o + 1], 0);
+		uvs.push(grid[o + 2], grid[o + 3]);
 	}
 
 	/**
