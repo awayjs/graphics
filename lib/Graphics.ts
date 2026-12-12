@@ -24,7 +24,7 @@ import {
 } from '@awayjs/renderer';
 
 import { GraphicsPath } from './draw/GraphicsPath';
-import { GraphicsFactoryFills } from './draw/GraphicsFactoryFills';
+import { GraphicsFactoryFills, IStyleElements, UnpackFillStyle } from './draw/GraphicsFactoryFills';
 import { GraphicsFactoryStrokes } from './draw/GraphicsFactoryStrokes';
 import { GraphicsFactoryHelper } from './draw/GraphicsFactoryHelper';
 import { InterpolationMethod } from './draw/InterpolationMethod';
@@ -1424,18 +1424,177 @@ export class Graphics extends AssetBase {
 	 *                TriangleCulling class.
 	 */
 	public drawTriangles(
-		vertices: Array<number>,
-		indices: Array<number /*int*/> = null,
-		uvtData: Array<number> = null, culling: TriangleCulling = null): void {
+		vertices: ArrayLike<number>,
+		indices: ArrayLike<number /*int*/> = null,
+		uvtData: ArrayLike<number> = null, culling: number = TriangleCulling.NONE): void {
 
-		this._drawingDirty = true;
-		if (this._active_fill_path != null) {
-			//todo
-		}
-		if (this._active_stroke_path != null) {
-			//todo
+		// with uvtData, Flash only draws bitmap fills
+		const bitmapFill = !!this._fillStyle
+			&& this._fillStyle.fillStyle.data_type == BitmapFillStyle.data_type;
+
+		if (uvtData && this._fillStyle && !bitmapFill)
+			return;
+
+		if (!this._fillStyle && !this._active_stroke_path)
+			return;
+
+		const numVertices = (vertices.length / 2) | 0;
+		const n = indices ? indices.length : numVertices;
+		let count = n - n % 3;
+
+		// Flash stops at the first triangle with an out-of-range index
+		if (indices) {
+			for (let i = 0; i < count; i++) {
+				if (indices[i] < 0 || indices[i] >= numVertices) {
+					count = i - i % 3;
+					break;
+				}
+			}
 		}
 
+		// uvtData has either (u, v) or (u, v, t) per vertex, used by bitmap fills only
+		const uvs: number[] = uvtData && bitmapFill ? [] : null;
+		const uvStride = uvs ? (uvtData.length / numVertices) | 0 : 0;
+		const hasT = uvStride >= 3;
+
+		const positions: number[] = [];
+		const stroke = this._active_stroke_path;
+		const grid: number[] = [];
+
+		for (let i = 0; i < count; i += 3) {
+			const i0 = indices ? indices[i] : i;
+			const i1 = indices ? indices[i + 1] : i + 1;
+			const i2 = indices ? indices[i + 2] : i + 2;
+
+			const x0 = vertices[i0 * 2], y0 = vertices[i0 * 2 + 1];
+			const x1 = vertices[i1 * 2], y1 = vertices[i1 * 2 + 1];
+			const x2 = vertices[i2 * 2], y2 = vertices[i2 * 2 + 1];
+
+			// positive orientation is clockwise on screen (y down)
+			if (culling) {
+				const orientation = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+
+				if (culling == TriangleCulling.POSITIVE ? orientation >= 0 : orientation <= 0)
+					continue;
+			}
+
+			if (stroke) {
+				stroke.moveTo(x0, y0);
+				stroke.lineTo(x1, y1);
+				stroke.lineTo(x2, y2);
+				stroke.lineTo(x0, y0);
+			}
+
+			if (!this._fillStyle)
+				continue;
+
+			if (!uvs) {
+				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
+				continue;
+			}
+
+			const u0 = uvtData[i0 * uvStride], v0 = uvtData[i0 * uvStride + 1];
+			const u1 = uvtData[i1 * uvStride], v1 = uvtData[i1 * uvStride + 1];
+			const u2 = uvtData[i2 * uvStride], v2 = uvtData[i2 * uvStride + 1];
+
+			const t0 = hasT ? uvtData[i0 * uvStride + 2] : 1;
+			const t1 = hasT ? uvtData[i1 * uvStride + 2] : 1;
+			const t2 = hasT ? uvtData[i2 * uvStride + 2] : 1;
+
+			// subdivisions per edge to keep the perspective (uvt) error under about half a pixel
+			let level = 1;
+
+			if (hasT && t0 > 0 && t1 > 0 && t2 > 0) {
+				const ratio = Math.max(t0, t1, t2) / Math.min(t0, t1, t2) - 1;
+
+				if (ratio >= 0.001) {
+					const size = Math.sqrt(Math.max(
+						(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
+						(x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
+						(x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
+
+					level = Math.min(16, Math.max(1, Math.ceil(Math.sqrt(size * ratio / 2))));
+				}
+			}
+
+			if (level == 1) {
+				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
+				uvs.push(u0, v0, u1, v1, u2, v2);
+				continue;
+			}
+
+			// perspective-correct uvs: build the grid vertices once, storing x, y, u, v
+			// grid index of (a, b) is row start a * (level + 1) - a * (a - 1) / 2 + b
+			grid.length = 0;
+
+			for (let a = 0; a <= level; a++) {
+				for (let b = 0; b <= level - a; b++) {
+					const w1 = a / level, w2 = b / level, w0 = 1 - w1 - w2;
+					const tw0 = w0 * t0, tw1 = w1 * t1, tw2 = w2 * t2;
+					const t = tw0 + tw1 + tw2;
+
+					grid.push(
+						w0 * x0 + w1 * x1 + w2 * x2,
+						w0 * y0 + w1 * y1 + w2 * y2,
+						(tw0 * u0 + tw1 * u1 + tw2 * u2) / t,
+						(tw0 * v0 + tw1 * v1 + tw2 * v2) / t);
+				}
+			}
+
+			for (let a = 0; a < level; a++) {
+				const row = a * (level + 1) - a * (a - 1) / 2;
+				const nextRow = row + level + 1 - a;
+
+				for (let b = 0; b < level - a; b++) {
+					// upright triangle
+					Graphics._pushGridVertex(grid, row + b, positions, uvs);
+					Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
+					Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
+
+					// inverted triangle (not on the last diagonal)
+					if (b < level - a - 1) {
+						Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
+						Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
+						Graphics._pushGridVertex(grid, nextRow + b + 1, positions, uvs);
+					}
+				}
+			}
+		}
+
+		if (stroke)
+			this._drawingDirty = true;
+
+		if (!positions.length) {
+			this.invalidate();
+			return;
+		}
+
+		const elements = new TriangleElements();
+		elements.setPositions(positions);
+
+		const data: IStyleElements = {
+			style: new Style(),
+			material: null
+		};
+
+		UnpackFillStyle[this._fillStyle.fillStyle.data_type](this._fillStyle.fillStyle, data);
+
+		// uvs replace the fill matrix
+		if (uvs) {
+			elements.setUVs(uvs);
+			data.style.uvMatrix = null;
+		}
+
+		const shape = Shape.getShape(elements, data.material, data.style);
+		shape.originalFillStyle = this._fillStyle.fillStyle;
+
+		this.addShape(shape);
+	}
+
+	private static _pushGridVertex(grid: number[], index: number, positions: number[], uvs: number[]): void {
+		const o = index * 4;
+		positions.push(grid[o], grid[o + 1], 0);
+		uvs.push(grid[o + 2], grid[o + 3]);
 	}
 
 	/**
