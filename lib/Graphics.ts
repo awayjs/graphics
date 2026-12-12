@@ -24,7 +24,7 @@ import {
 } from '@awayjs/renderer';
 
 import { GraphicsPath } from './draw/GraphicsPath';
-import { GraphicsFactoryFills } from './draw/GraphicsFactoryFills';
+import { GraphicsFactoryFills, IStyleElements, UnpackFillStyle } from './draw/GraphicsFactoryFills';
 import { GraphicsFactoryStrokes } from './draw/GraphicsFactoryStrokes';
 import { GraphicsFactoryHelper } from './draw/GraphicsFactoryHelper';
 import { InterpolationMethod } from './draw/InterpolationMethod';
@@ -1424,18 +1424,56 @@ export class Graphics extends AssetBase {
 	 *                TriangleCulling class.
 	 */
 	public drawTriangles(
-		vertices: Array<number>,
-		indices: Array<number /*int*/> = null,
-		uvtData: Array<number> = null, culling: TriangleCulling = null): void {
+		vertices: ArrayLike<number>,
+		indices: ArrayLike<number /*int*/> = null,
+		uvtData: ArrayLike<number> = null, culling: TriangleCulling = null): void {
 
-		this._drawingDirty = true;
-		if (this._active_fill_path != null) {
-			//todo
-		}
-		if (this._active_stroke_path != null) {
-			//todo
+		// triangles are only drawn with a fill
+		if (!this._fillStyle)
+			return;
+
+		const numVertices = vertices.length / 2;
+		const count = indices ? indices.length : numVertices;
+
+		// uvtData has either (u, v) or (u, v, t) per vertex
+		const uvStride = uvtData ? uvtData.length / numVertices : 0;
+
+		const positions = new Array<number>(count * 3);
+		const uvs = uvtData ? new Array<number>(count * 2) : null;
+
+		for (let i = 0; i < count; i++) {
+			const index = indices ? indices[i] : i;
+
+			positions[i * 3] = vertices[index * 2];
+			positions[i * 3 + 1] = vertices[index * 2 + 1];
+			positions[i * 3 + 2] = 0;
+
+			if (uvs) {
+				uvs[i * 2] = uvtData[index * uvStride];
+				uvs[i * 2 + 1] = uvtData[index * uvStride + 1];
+			}
 		}
 
+		const elements = new TriangleElements();
+		elements.setPositions(positions);
+
+		const data: IStyleElements = {
+			style: new Style(),
+			material: null
+		};
+
+		UnpackFillStyle[this._fillStyle.fillStyle.data_type](this._fillStyle.fillStyle, data);
+
+		// uvs replace the fill matrix
+		if (uvs) {
+			elements.setUVs(uvs);
+			data.style && (data.style.uvMatrix = null);
+		}
+
+		const shape = Shape.getShape(elements, data.material, data.style);
+		shape.originalFillStyle = this._fillStyle.fillStyle;
+
+		this.addShape(shape);
 	}
 
 	/**
