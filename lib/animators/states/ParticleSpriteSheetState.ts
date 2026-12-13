@@ -28,7 +28,7 @@ export class ParticleSpriteSheetState extends ParticleStateBase {
 	private _numRows: number;
 	private _cycleDuration: number;
 	private _cyclePhase: number;
-	private _spriteSheetData: Array<number>;
+	private _spriteSheetData: number[];
 
 	/**
 	 * Defines the cycle phase, when in global mode. Defaults to zero.

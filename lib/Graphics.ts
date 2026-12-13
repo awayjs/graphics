@@ -1113,8 +1113,8 @@ export class Graphics extends AssetBase {
 
 	private _drawPathInternal(
 		path: GraphicsPath,
-		commands: Int32Array | ArrayLike<number>,
-		data: Float64Array | ArrayLike<number>,
+		commands: Int32Array,
+		data: Float64Array,
 		winding: GraphicsPathWinding
 	) {
 		let dataPosition = 0;
@@ -1424,9 +1424,10 @@ export class Graphics extends AssetBase {
 	 *                TriangleCulling class.
 	 */
 	public drawTriangles(
-		vertices: ArrayLike<number>,
-		indices: ArrayLike<number /*int*/> = null,
-		uvtData: ArrayLike<number> = null, culling: number = TriangleCulling.NONE): void {
+		vertices: number[] | Float32Array | Float64Array,
+		indices: number[] | Int32Array | Uint32Array = null,
+		uvtData: number[] | Float32Array | Float64Array = null,
+		culling: TriangleCulling = TriangleCulling.NONE): void {
 
 		// with uvtData, Flash only draws bitmap fills
 		const bitmapFill = !!this._fillStyle
@@ -1764,9 +1765,9 @@ export class Graphics extends AssetBase {
 	 *                            <code>focalPointRatio</code> of -0.75:
 	 */
 	public lineGradientStyle(
-		type: GradientType, colors: Array<number /*int*/>,
-		alphas: Array<number>,
-		ratios: Array<number>,
+		type: GradientType, colors: number /*int*/[],
+		alphas: number[],
+		ratios: number[],
 		matrix: Matrix = null,
 		spreadMethod: SpreadMethod = SpreadMethod.PAD,
 		interpolationMethod: InterpolationMethod = InterpolationMethod.RGB,

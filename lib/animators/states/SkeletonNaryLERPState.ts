@@ -17,7 +17,7 @@ export class SkeletonNaryLERPState extends AnimationStateBase implements ISkelet
 	private _skeletonAnimationNode: SkeletonNaryLERPNode;
 	private _skeletonPose: SkeletonPose = new SkeletonPose();
 	private _skeletonPoseDirty: boolean = true;
-	private _blendWeights: Array<number> = new Array<number>();
+	private _blendWeights: number[] = new Array<number>();
 	private _inputs: Array<ISkeletonAnimationState> = new Array<ISkeletonAnimationState>();
 
 	constructor(animator: AnimatorBase, skeletonAnimationNode: SkeletonNaryLERPNode) {

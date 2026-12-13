@@ -143,7 +143,7 @@ export class GraphicsFactoryHelper {
 		return c;
 	}
 
-	public static drawPoint(startX: number,startY: number, vertices: Array<number>, curves: boolean): void {
+	public static drawPoint(startX: number,startY: number, vertices: number[], curves: boolean): void {
 		this.addTriangle(startX - 2, startY - 2, startX + 2, startY - 2, startX + 2, startY + 2, 0, vertices, curves);
 		this.addTriangle(startX - 2, startY - 2, startX - 2, startY + 2, startX + 2, startY + 2, 0, vertices, curves);
 	}
@@ -151,7 +151,7 @@ export class GraphicsFactoryHelper {
 	public static drawElipse(
 		x: number,y: number,
 		width: number, height: number,
-		vertices: Array<number>,
+		vertices: number[],
 		startAngle: number, endAngle: number, stepAngle: number,
 		curves: boolean): void {
 
@@ -191,7 +191,7 @@ export class GraphicsFactoryHelper {
 		controlX: number, controlY: number,
 		endX: number, endY: number,
 		tri_type: number,
-		vertices: Array<number>, curves: boolean): void {
+		vertices: number[], curves: boolean): void {
 
 		const x1 = startX;
 		const y1 = startY;
@@ -258,7 +258,7 @@ export class GraphicsFactoryHelper {
 		capstyle: CapsStyle,
 		cap_position: number,
 		thicknessX: number, thicknessY: number,
-		vertices: Array<number>, curves: boolean): void {
+		vertices: number[], curves: boolean): void {
 
 		direction_x *= cap_position;
 		direction_y *= cap_position;
@@ -310,7 +310,7 @@ export class GraphicsFactoryHelper {
 		startx2: number, starty2: number,
 		cx2: number, cy2: number,
 		endx2: number, endy2: number,
-		array_out: Array<number>, array2_out: Array<number>): void {
+		array_out: number[], array2_out: number[]): void {
 
 		const angle_1: number = Math.atan2(cy - starty, cx - startx) * MathConsts.RADIANS_TO_DEGREES;
 		const angle_2: number = Math.atan2(endy - cy, endx - cx) * MathConsts.RADIANS_TO_DEGREES;
@@ -382,7 +382,7 @@ export class GraphicsFactoryHelper {
 		cy: number,
 		endx: number,
 		endy: number,
-		array_out: Array<number>,
+		array_out: number[],
 		filled: boolean = false,
 		iterationCnt: number = 0,
 		qualityScale: number = 1
@@ -478,7 +478,7 @@ export class GraphicsFactoryHelper {
 		cy2: number,
 		endx: number,
 		endy: number,
-		array_out: Array<number>,
+		array_out: number[],
 		iterationCnt: number = 0,
 		qualityScale: number = 1
 	): void {

@@ -297,7 +297,7 @@ export class ParticleAnimationSet extends AnimationSetBase implements IAnimation
 		let oneDataOffset: number;
 		let counterForVertex: number;
 		let counterForOneData: number;
-		let oneData: Array<number>;
+		let oneData: number[];
 		let numVertices: number;
 		let vertexData: Float32Array;
 		let vertexLength: number;
