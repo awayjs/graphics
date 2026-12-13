@@ -14,7 +14,7 @@ export class AnimationClipNodeBase extends AnimationNodeBase {
 	public _pStitchFinalFrame: boolean = false;
 	public _pNumFrames: number = 0;
 
-	public _pDurations: Array<number> = new Array<number>();
+	public _pDurations: number[] = new Array<number>();
 	/*uint*/
 	public _pTotalDelta: Vector3D = new Vector3D();
 
@@ -77,7 +77,7 @@ export class AnimationClipNodeBase extends AnimationNodeBase {
 	/**
 	 * Returns a vector of time values representing the duration (in milliseconds) of each animation frame in the clip.
 	 */
-	public get durations(): Array<number> {
+	public get durations(): number[] {
 		return this._pDurations;
 	}
 

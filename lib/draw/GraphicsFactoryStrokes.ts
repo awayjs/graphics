@@ -92,7 +92,7 @@ export class GraphicsFactoryStrokes {
 
 	// 	var elements:TriangleElements = <TriangleElements> shape.elements;
 
-	// 	var final_vert_list:Array<number>=[];
+	// 	var final_vert_list:number[]=[];
 	// 	GraphicsFactoryStrokes.draw_path([graphicsPath], final_vert_list, false, scale, scaleMode);
 
 	// 	elements.concatenatedBuffer.count = final_vert_list.length/2;

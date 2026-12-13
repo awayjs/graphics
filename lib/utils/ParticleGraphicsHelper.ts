@@ -19,12 +19,12 @@ export class ParticleGraphicsHelper {
 	public static MAX_VERTEX: number = 65535;
 
 	public static generateGraphics(output: Graphics, graphicsArray: Array<Graphics>, transforms: Array<ParticleGraphicsTransform> = null): void {
-		const indicesVector: Array<Array<number>> = new Array<Array<number>>();
-		const positionsVector: Array<Array<number>> = new Array<Array<number>>();
-		const normalsVector: Array<Array<number>> = new Array<Array<number>>();
-		const tangentsVector: Array<Array<number>> = new Array<Array<number>>();
-		const uvsVector: Array<Array<number>> = new Array<Array<number>>();
-		const vertexCounters: Array<number> = new Array<number>();
+		const indicesVector: number[][] = new Array<Array<number>>();
+		const positionsVector: number[][] = new Array<Array<number>>();
+		const normalsVector: number[][] = new Array<Array<number>>();
+		const tangentsVector: number[][] = new Array<Array<number>>();
+		const uvsVector: number[][] = new Array<Array<number>>();
+		const vertexCounters: number[] = new Array<number>();
 		const particles: Array<ParticleData> = new Array<ParticleData>();
 		const elementsArray: Array<TriangleElements> = new Array<TriangleElements>();
 		const numParticles: number = graphicsArray.length;
@@ -32,16 +32,16 @@ export class ParticleGraphicsHelper {
 		let sourceGraphics: Graphics;
 		let sourceElements: TriangleElements;
 		let numGraphics: number;
-		let indices: Array<number>;
-		let positions: Array<number>;
-		let normals: Array<number>;
-		let tangents: Array<number>;
-		let uvs: Array<number>;
+		let indices: number[];
+		let positions: number[];
+		let normals: number[];
+		let tangents: number[];
+		let uvs: number[];
 		let vertexCounter: number;
 		let elements: TriangleElements;
 		let i: number;
 		let j: number;
-		const sub2SubMap: Array<number> = new Array<number>();
+		const sub2SubMap: number[] = new Array<number>();
 
 		let tempVertex: Vector3D = new Vector3D;
 		let tempNormal: Vector3D = new Vector3D;

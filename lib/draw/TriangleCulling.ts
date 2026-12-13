@@ -19,20 +19,20 @@
  * <code>TriangleCulling.NEGATIVE</code> algorithm is used, triangles with
  * negative normals will not be rendered. </p>
  */
-export class TriangleCulling {
+export enum TriangleCulling {
 	/**
 	 * Specifies culling of all triangles facing toward the current view point.
 	 */
-	public static NEGATIVE: string = 'negative';
+	NEGATIVE = 2,
 
 	/**
 	 * Specifies no culling. All triangles in the path are rendered.
 	 */
-	public static NONE: string = 'none';
+	NONE = 0,
 
 	/**
 	 * Specifies culling of all triangles facing away from the current view
 	 * point. This is also known as backface culling.
 	 */
-	public static POSITIVE: string = 'positive';
+	POSITIVE = 1,
 }

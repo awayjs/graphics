@@ -227,7 +227,7 @@ export class SkeletonAnimator extends AnimatorBase {
 			this.invalidateElements();
 	}
 
-	private updateCondensedMatrices(condensedIndexLookUp: Array<number>): void {
+	private updateCondensedMatrices(condensedIndexLookUp: number[]): void {
 		let j: number = 0, k: number = 0;
 		const len: number = condensedIndexLookUp.length;
 		let srcIndex: number;

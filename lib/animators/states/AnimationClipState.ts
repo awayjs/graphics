@@ -140,7 +140,7 @@ export class AnimationClipState extends AnimationStateBase {
 			this._pNextFrame = 0;
 
 			let dur: number = 0, frameTime: number;
-			const durations: Array<number> = this._animationClipNode.durations;
+			const durations: number[] = this._animationClipNode.durations;
 
 			do {
 				frameTime = dur;

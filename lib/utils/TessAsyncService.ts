@@ -61,7 +61,7 @@ export class TessAsyncService {
 
 export class Tess2Provider {
 	public static tesselate(
-		options: ITessOptions & { contours: Array<number> | Array<Array<number>> }
+		options: ITessOptions & { contours: number[] | number[][] }
 	): IResult {
 
 		if (TessAsyncService.instance.status === 'pending') {

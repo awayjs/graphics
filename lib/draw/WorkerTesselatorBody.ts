@@ -10,7 +10,7 @@ interface IOptions {
 	elementType?: number;
 	polySize?: number;
 	vertexSize?: 2 | 3;
-	contours: Array<Array<number>>;
+	contours: number[][];
 	strict?: boolean;
 	debug?: boolean;
 }

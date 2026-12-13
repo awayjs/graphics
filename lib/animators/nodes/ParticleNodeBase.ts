@@ -14,7 +14,7 @@ export class ParticleNodeBase extends AnimationNodeBase {
 
 	public _pMode: number;
 	public _pDataLength: number = 3;
-	public _pOneData: Array<number>;
+	public _pOneData: number[];
 
 	public _iDataOffset: number;
 
@@ -66,7 +66,7 @@ export class ParticleNodeBase extends AnimationNodeBase {
 	 * @see away.animators.ParticleAnimationSet
 	 * @see #generatePropertyOfOneParticle
 	 */
-	public get oneData(): Array<number> {
+	public get oneData(): number[] {
 		return this._pOneData;
 	}
 
