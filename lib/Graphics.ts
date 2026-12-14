@@ -59,6 +59,11 @@ GraphicsFactoryFills.prepareWasm();
 const Array_push = Array.prototype.push;
 const fromTwips = (val: number) => Math.round(val / 20);
 
+function sameMatrix(m: Matrix, n: Matrix): boolean {
+	return m === n || !!m && !!n
+		&& m.a === n.a && m.b === n.b && m.c === n.c && m.d === n.d && m.tx === n.tx && m.ty === n.ty;
+}
+
 /**
  *
  * Graphics is a collection of Shapes, each of which contain the actual geometrical data such as vertices,
@@ -600,19 +605,20 @@ export class Graphics extends AssetBase {
 		}
 
 		let fill = this._bitmapFillPool[bitmap.id];
+		const style = fill?.fillStyle;
 
-		if (!fill) {
+		// a path keeps its fill, so changed settings need a new fill
+		if (!fill
+			|| style.repeat !== repeat
+			|| style.smooth !== smooth
+			|| !sameMatrix(style.matrix, matrix)) {
 			fill = this._bitmapFillPool[bitmap.id] = new GraphicsFillStyle<BitmapFillStyle>(
 				new BitmapFillStyle(
 					bitmap,
-					matrix,
+					matrix?.clone(),
 					repeat,
 					smooth)
 			);
-		} else {
-			fill.fillStyle.matrix = matrix;
-			fill.fillStyle.repeat = repeat;
-			fill.fillStyle.smooth = smooth;
 		}
 
 		this._fillStyle = fill;
