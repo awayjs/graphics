@@ -151,6 +151,14 @@ export class Graphics extends AssetBase {
 
 	public _lastFill: Shape;
 	public _lastStroke: Shape;
+
+	// consecutive drawTriangles calls with the same fill share one shape
+	private _triFill: IFillStyle;
+	private _triShape: Shape;
+	private _triPositions: number[];
+	private _triUVs: number[];
+	private _triDirty: boolean = false;
+
 	private _drawingDirty: boolean = false;
 
 	private _owners: WeakAssetSet<IContainer> = new WeakAssetSet<IContainer>();
@@ -338,6 +346,11 @@ export class Graphics extends AssetBase {
 
 		const shape: Shape = this._shapes.splice(index, 1)[0];
 
+		if (shape == this._triShape) {
+			this._flushTriangles();
+			this._triShape = null;
+		}
+
 		shape.usages--;
 
 		if (!shape.usages) {
@@ -368,6 +381,8 @@ export class Graphics extends AssetBase {
 	public copyTo(graphics: Graphics, cloneShapes: boolean = false): void {
 		if (this._drawingDirty)
 			this.endFill();
+
+		this._flushTriangles();
 
 		graphics.sourceGraphics = this;
 
@@ -467,6 +482,9 @@ export class Graphics extends AssetBase {
 
 		this._internalShapesId.length = 0;
 		this._shapes.length = 0;
+		this._triShape = null;
+		this._triFill = null;
+		this._triDirty = false;
 
 		this.invalidate();
 
@@ -550,6 +568,8 @@ export class Graphics extends AssetBase {
 				this.endFill();
 			}
 		}
+
+		this._flushTriangles();
 
 		const len = this._shapes.length;
 		for (let i: number = 0; i < len; i++)
@@ -1581,6 +1601,25 @@ export class Graphics extends AssetBase {
 			return;
 		}
 
+		const fill = this._fillStyle.fillStyle;
+
+		// same fill as the last shape: append to it
+		if (this._triShape
+			&& this._triFill == fill
+			&& this._shapes[this._shapes.length - 1] == this._triShape
+			&& !uvs == !this._triUVs) {
+			Graphics._append(this._triPositions, positions);
+
+			if (uvs)
+				Graphics._append(this._triUVs, uvs);
+
+			this._triDirty = true;
+			this.invalidate();
+			return;
+		}
+
+		this._flushTriangles();
+
 		const elements = new TriangleElements();
 		elements.setPositions(positions);
 
@@ -1598,9 +1637,35 @@ export class Graphics extends AssetBase {
 		}
 
 		const shape = Shape.getShape(elements, data.material, data.style);
-		shape.originalFillStyle = this._fillStyle.fillStyle;
+		shape.originalFillStyle = fill;
 
 		this.addShape(shape);
+
+		this._triShape = shape;
+		this._triFill = fill;
+		this._triPositions = positions;
+		this._triUVs = uvs;
+	}
+
+	private _flushTriangles(): void {
+		if (!this._triDirty)
+			return;
+
+		this._triDirty = false;
+
+		const elements = <TriangleElements> this._triShape.elements;
+		elements.setPositions(this._triPositions);
+
+		if (this._triUVs)
+			elements.setUVs(this._triUVs);
+	}
+
+	private static _append(target: number[], source: number[]): void {
+		const len = source.length;
+		let j = target.length;
+
+		for (let i = 0; i < len; i++)
+			target[j++] = source[i];
 	}
 
 	private static _pushGridVertex(grid: number[], index: number, positions: number[], uvs: number[]): void {
@@ -2209,6 +2274,8 @@ export class Graphics extends AssetBase {
 	}
 
 	private _appendFillsFromShapes(result: IGraphicsData[], emitted: IFillStyle[]): void {
+		this._flushTriangles();
+
 		const shapes = this._shapes;
 		if (!shapes)
 			return;
