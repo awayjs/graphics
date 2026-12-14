@@ -59,9 +59,14 @@ GraphicsFactoryFills.prepareWasm();
 const Array_push = Array.prototype.push;
 const fromTwips = (val: number) => Math.round(val / 20);
 
+const IDENTITY = new Matrix();
+
+// a missing matrix is the identity (getUVMatrix creates it on first draw)
 function sameMatrix(m: Matrix, n: Matrix): boolean {
-	return m === n || !!m && !!n
-		&& m.a === n.a && m.b === n.b && m.c === n.c && m.d === n.d && m.tx === n.tx && m.ty === n.ty;
+	m = m || IDENTITY;
+	n = n || IDENTITY;
+
+	return m.a === n.a && m.b === n.b && m.c === n.c && m.d === n.d && m.tx === n.tx && m.ty === n.ty;
 }
 
 /**
