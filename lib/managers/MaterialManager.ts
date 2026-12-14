@@ -8,6 +8,7 @@ type ISpecialMaterial = IMaterial & {
 	useColorTransform: boolean;
 	ambientMethod?: any;
 	animateUVs?: boolean;
+	perspectiveUVs?: boolean;
 }
 
 type IMaterialCtr = { new(...args: any[]): ISpecialMaterial};
@@ -16,6 +17,7 @@ export class MaterialManager {
 
 	private static _bitmapMaterial: ISpecialMaterial;
 	private static _bitmapMaterialTransform: ISpecialMaterial;
+	private static _bitmapMaterialPerspective: ISpecialMaterial;
 	private static _colorMaterial: ISpecialMaterial;
 
 	private static _colorMaterials: any = {};
@@ -80,7 +82,7 @@ export class MaterialManager {
 		return newmat;
 	}
 
-	public static getMaterialForBitmap (transform: boolean = false): IMaterial {
+	public static getMaterialForBitmap (transform: boolean = false, perspective: boolean = false): IMaterial {
 		if (!MaterialManager.materialClass) {
 			throw ('no materialClass registered on MaterialManager!');
 		}
@@ -88,7 +90,15 @@ export class MaterialManager {
 		let newmat: ISpecialMaterial;
 
 		// Material holds shared shader state only; the bitmap lives on style.image.
-		if (transform) {
+		if (perspective) {
+			if (MaterialManager._bitmapMaterialPerspective)
+				return MaterialManager._bitmapMaterialPerspective;
+
+			newmat = MaterialManager._bitmapMaterialPerspective =
+				new MaterialManager.materialClass(ImageUtils.getDefaultImage2D());
+			newmat.animateUVs = true;
+			newmat.perspectiveUVs = true;
+		} else if (transform) {
 			if (MaterialManager._bitmapMaterialTransform)
 				return MaterialManager._bitmapMaterialTransform;
 
