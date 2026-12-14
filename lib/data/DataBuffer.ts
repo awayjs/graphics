@@ -637,7 +637,7 @@ export class DataBuffer implements IDataInput, IDataOutput {
 			(<any> this).sec.throwError('flash.errors.EOFError', Errors.EOFError);
 		}
 		this._position += length;
-		// Flash stops at the first null byte
+		// Flash stops at the first null byte (readUTF too); position still advances by length
 		const bytes = new Uint8Array(this._buffer, pos, length);
 		const end = bytes.indexOf(0);
 		return utf8encode(end < 0 ? bytes : bytes.subarray(0, end));
