@@ -10,7 +10,7 @@ import {
 	IAsset,
 } from '@awayjs/core';
 
-import { BitmapImage2D, Image2D, ImageSampler } from '@awayjs/stage';
+import { BitmapImage2D, Float4Attributes, Image2D, ImageSampler } from '@awayjs/stage';
 
 import { IContainer, IEntityTraverser, PickEntity } from '@awayjs/view';
 
@@ -58,6 +58,8 @@ GraphicsFactoryFills.prepareWasm();
 
 const Array_push = Array.prototype.push;
 const fromTwips = (val: number) => Math.round(val / 20);
+
+const IDENTITY = new Matrix();
 
 /**
  *
@@ -141,6 +143,14 @@ export class Graphics extends AssetBase {
 
 	public _lastFill: Shape;
 	public _lastStroke: Shape;
+
+	// consecutive drawTriangles calls with the same fill share one shape
+	private _triFill: IFillStyle;
+	private _triShape: Shape;
+	private _triPositions: number[];
+	private _triUVs: number[];
+	private _triDirty: boolean = false;
+
 	private _drawingDirty: boolean = false;
 
 	private _owners: WeakAssetSet<IContainer> = new WeakAssetSet<IContainer>();
@@ -328,6 +338,9 @@ export class Graphics extends AssetBase {
 
 		const shape: Shape = this._shapes.splice(index, 1)[0];
 
+		if (shape == this._triShape)
+			this._flushTriangles();
+
 		shape.usages--;
 
 		if (!shape.usages) {
@@ -340,6 +353,8 @@ export class Graphics extends AssetBase {
 	}
 
 	public getShapeAt(index: number): Shape {
+		this._flushTriangles();
+
 		return this._shapes[index];
 	}
 
@@ -348,6 +363,8 @@ export class Graphics extends AssetBase {
 	}
 
 	public applyTransformation(transform: Matrix3D): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 		for (let i: number = 0; i < len; ++i) {
 			this._shapes[i].applyTransformation(transform);
@@ -358,6 +375,8 @@ export class Graphics extends AssetBase {
 	public copyTo(graphics: Graphics, cloneShapes: boolean = false): void {
 		if (this._drawingDirty)
 			this.endFill();
+
+		this._flushTriangles();
 
 		graphics.sourceGraphics = this;
 
@@ -381,6 +400,8 @@ export class Graphics extends AssetBase {
 	 * @param scale The amount by which to scale.
 	 */
 	public scale(scale: number): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 		for (let i: number = 0; i < len; ++i)
 			this._shapes[i].scale(scale);
@@ -457,6 +478,9 @@ export class Graphics extends AssetBase {
 
 		this._internalShapesId.length = 0;
 		this._shapes.length = 0;
+		this._triShape = null;
+		this._triFill = null;
+		this._triDirty = false;
 
 		this.invalidate();
 
@@ -499,6 +523,8 @@ export class Graphics extends AssetBase {
 	 * @param scaleV The amount by which to scale on the v axis. Default is 1;
 	 */
 	public scaleUV(scaleU: number = 1, scaleV: number = 1): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 
 		for (let i: number = 0; i < len; ++i)
@@ -540,6 +566,8 @@ export class Graphics extends AssetBase {
 				this.endFill();
 			}
 		}
+
+		this._flushTriangles();
 
 		const len = this._shapes.length;
 		for (let i: number = 0; i < len; i++)
@@ -600,19 +628,20 @@ export class Graphics extends AssetBase {
 		}
 
 		let fill = this._bitmapFillPool[bitmap.id];
+		const style = fill?.fillStyle;
 
-		if (!fill) {
+		// a path keeps its fill, so changed settings need a new fill
+		if (!fill
+			|| style.repeat !== repeat
+			|| style.smooth !== smooth
+			|| !(style.matrix || IDENTITY).equals(matrix || IDENTITY)) {
 			fill = this._bitmapFillPool[bitmap.id] = new GraphicsFillStyle<BitmapFillStyle>(
 				new BitmapFillStyle(
 					bitmap,
-					matrix,
+					matrix ? matrix.clone() : null,
 					repeat,
 					smooth)
 			);
-		} else {
-			fill.fillStyle.matrix = matrix;
-			fill.fillStyle.repeat = repeat;
-			fill.fillStyle.smooth = smooth;
 		}
 
 		this._fillStyle = fill;
@@ -1429,6 +1458,9 @@ export class Graphics extends AssetBase {
 		uvtData: number[] | Float32Array | Float64Array = null,
 		culling: TriangleCulling = TriangleCulling.NONE): void {
 
+		// path commands since the last triangles are not shapes yet, so can't be appended to
+		const pendingPath = this._drawingDirty;
+
 		// with uvtData, Flash only draws bitmap fills
 		const bitmapFill = !!this._fillStyle
 			&& this._fillStyle.fillStyle.data_type == BitmapFillStyle.data_type;
@@ -1453,14 +1485,14 @@ export class Graphics extends AssetBase {
 			}
 		}
 
-		// uvtData has either (u, v) or (u, v, t) per vertex, used by bitmap fills only
+		// uvtData has either (u, v) or (u, v, t) per vertex, used by bitmap fills only.
+		// The uvs are stored as (u, v, 0, t), the renderer uses t for perspective (perspectiveUVs material)
 		const uvs: number[] = uvtData && bitmapFill ? [] : null;
 		const uvStride = uvs ? (uvtData.length / numVertices) | 0 : 0;
 		const hasT = uvStride >= 3;
 
 		const positions: number[] = [];
 		const stroke = this._active_stroke_path;
-		const grid: number[] = [];
 
 		for (let i = 0; i < count; i += 3) {
 			const i0 = indices ? indices[i] : i;
@@ -1502,64 +1534,8 @@ export class Graphics extends AssetBase {
 			const t1 = hasT ? uvtData[i1 * uvStride + 2] : 1;
 			const t2 = hasT ? uvtData[i2 * uvStride + 2] : 1;
 
-			// subdivisions per edge to keep the perspective (uvt) error under about half a pixel
-			let level = 1;
-
-			if (hasT && t0 > 0 && t1 > 0 && t2 > 0) {
-				const ratio = Math.max(t0, t1, t2) / Math.min(t0, t1, t2) - 1;
-
-				if (ratio >= 0.001) {
-					const size = Math.sqrt(Math.max(
-						(x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0),
-						(x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1),
-						(x0 - x2) * (x0 - x2) + (y0 - y2) * (y0 - y2)));
-
-					level = Math.min(16, Math.max(1, Math.ceil(Math.sqrt(size * ratio / 2))));
-				}
-			}
-
-			if (level == 1) {
-				positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
-				uvs.push(u0, v0, u1, v1, u2, v2);
-				continue;
-			}
-
-			// perspective-correct uvs: build the grid vertices once, storing x, y, u, v
-			// grid index of (a, b) is row start a * (level + 1) - a * (a - 1) / 2 + b
-			grid.length = 0;
-
-			for (let a = 0; a <= level; a++) {
-				for (let b = 0; b <= level - a; b++) {
-					const w1 = a / level, w2 = b / level, w0 = 1 - w1 - w2;
-					const tw0 = w0 * t0, tw1 = w1 * t1, tw2 = w2 * t2;
-					const t = tw0 + tw1 + tw2;
-
-					grid.push(
-						w0 * x0 + w1 * x1 + w2 * x2,
-						w0 * y0 + w1 * y1 + w2 * y2,
-						(tw0 * u0 + tw1 * u1 + tw2 * u2) / t,
-						(tw0 * v0 + tw1 * v1 + tw2 * v2) / t);
-				}
-			}
-
-			for (let a = 0; a < level; a++) {
-				const row = a * (level + 1) - a * (a - 1) / 2;
-				const nextRow = row + level + 1 - a;
-
-				for (let b = 0; b < level - a; b++) {
-					// upright triangle
-					Graphics._pushGridVertex(grid, row + b, positions, uvs);
-					Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
-					Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
-
-					// inverted triangle (not on the last diagonal)
-					if (b < level - a - 1) {
-						Graphics._pushGridVertex(grid, row + b + 1, positions, uvs);
-						Graphics._pushGridVertex(grid, nextRow + b, positions, uvs);
-						Graphics._pushGridVertex(grid, nextRow + b + 1, positions, uvs);
-					}
-				}
-			}
+			positions.push(x0, y0, 0, x1, y1, 0, x2, y2, 0);
+			uvs.push(u0, v0, 0, t0, u1, v1, 0, t1, u2, v2, 0, t2);
 		}
 
 		if (stroke)
@@ -1569,6 +1545,26 @@ export class Graphics extends AssetBase {
 			this.invalidate();
 			return;
 		}
+
+		const fill = this._fillStyle.fillStyle;
+
+		// same fill as the last shape: append to it
+		if (this._triShape
+			&& !pendingPath
+			&& this._triFill == fill
+			&& this._shapes[this._shapes.length - 1] == this._triShape
+			&& !uvs == !this._triUVs) {
+			Graphics._append(this._triPositions, positions);
+
+			if (uvs)
+				Graphics._append(this._triUVs, uvs);
+
+			this._triDirty = true;
+			this.invalidate();
+			return;
+		}
+
+		this._flushTriangles();
 
 		const elements = new TriangleElements();
 		elements.setPositions(positions);
@@ -1582,20 +1578,50 @@ export class Graphics extends AssetBase {
 
 		// uvs replace the fill matrix
 		if (uvs) {
-			elements.setUVs(uvs);
+			Graphics._setUVs(elements, uvs);
 			data.style.uvMatrix = null;
+			data.material = MaterialManager.getMaterialForBitmap(true, true);
 		}
 
 		const shape = Shape.getShape(elements, data.material, data.style);
-		shape.originalFillStyle = this._fillStyle.fillStyle;
+		shape.originalFillStyle = fill;
 
 		this.addShape(shape);
+
+		this._triShape = shape;
+		this._triFill = fill;
+		this._triPositions = positions;
+		this._triUVs = uvs;
 	}
 
-	private static _pushGridVertex(grid: number[], index: number, positions: number[], uvs: number[]): void {
-		const o = index * 4;
-		positions.push(grid[o], grid[o + 1], 0);
-		uvs.push(grid[o + 2], grid[o + 3]);
+	// builds the pending geometry and ends the batch, so later transforms are not overwritten
+	private _flushTriangles(): void {
+		if (this._triDirty) {
+			this._triDirty = false;
+
+			const elements = <TriangleElements> this._triShape.elements;
+			elements.setPositions(this._triPositions);
+
+			if (this._triUVs)
+				Graphics._setUVs(elements, this._triUVs);
+		}
+
+		this._triShape = null;
+	}
+
+	private static _setUVs(elements: TriangleElements, uvs: number[]): void {
+		const view = new Float4Attributes(elements.concatenatedBuffer);
+
+		view.set(uvs);
+		elements.setUVs(view);
+	}
+
+	private static _append(target: number[], source: number[]): void {
+		const len = source.length;
+		let j = target.length;
+
+		for (let i = 0; i < len; i++)
+			target[j++] = source[i];
 	}
 
 	/**
@@ -2198,6 +2224,8 @@ export class Graphics extends AssetBase {
 	}
 
 	private _appendFillsFromShapes(result: IGraphicsData[], emitted: IFillStyle[]): void {
+		this._flushTriangles();
+
 		const shapes = this._shapes;
 		if (!shapes)
 			return;

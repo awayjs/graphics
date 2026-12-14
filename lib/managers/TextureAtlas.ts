@@ -97,6 +97,10 @@ export class TextureAtlas {
 
 	constructor() {
 		this.bitmap = new BitmapImage2D(256, 256, true, null);
+
+		// new pixels upload on next use, without invalidating every style using the atlas
+		this.bitmap.lock();
+
 		this.availableRows = 256;
 	}
 
