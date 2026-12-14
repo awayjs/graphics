@@ -346,10 +346,8 @@ export class Graphics extends AssetBase {
 
 		const shape: Shape = this._shapes.splice(index, 1)[0];
 
-		if (shape == this._triShape) {
+		if (shape == this._triShape)
 			this._flushTriangles();
-			this._triShape = null;
-		}
 
 		shape.usages--;
 
@@ -363,6 +361,8 @@ export class Graphics extends AssetBase {
 	}
 
 	public getShapeAt(index: number): Shape {
+		this._flushTriangles();
+
 		return this._shapes[index];
 	}
 
@@ -371,6 +371,8 @@ export class Graphics extends AssetBase {
 	}
 
 	public applyTransformation(transform: Matrix3D): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 		for (let i: number = 0; i < len; ++i) {
 			this._shapes[i].applyTransformation(transform);
@@ -406,6 +408,8 @@ export class Graphics extends AssetBase {
 	 * @param scale The amount by which to scale.
 	 */
 	public scale(scale: number): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 		for (let i: number = 0; i < len; ++i)
 			this._shapes[i].scale(scale);
@@ -527,6 +531,8 @@ export class Graphics extends AssetBase {
 	 * @param scaleV The amount by which to scale on the v axis. Default is 1;
 	 */
 	public scaleUV(scaleU: number = 1, scaleV: number = 1): void {
+		this._flushTriangles();
+
 		const len: number = this._shapes.length;
 
 		for (let i: number = 0; i < len; ++i)
@@ -1460,6 +1466,9 @@ export class Graphics extends AssetBase {
 		uvtData: number[] | Float32Array | Float64Array = null,
 		culling: TriangleCulling = TriangleCulling.NONE): void {
 
+		// path commands since the last triangles are not shapes yet, so can't be appended to
+		const pendingPath = this._drawingDirty;
+
 		// with uvtData, Flash only draws bitmap fills
 		const bitmapFill = !!this._fillStyle
 			&& this._fillStyle.fillStyle.data_type == BitmapFillStyle.data_type;
@@ -1605,6 +1614,7 @@ export class Graphics extends AssetBase {
 
 		// same fill as the last shape: append to it
 		if (this._triShape
+			&& !pendingPath
 			&& this._triFill == fill
 			&& this._shapes[this._shapes.length - 1] == this._triShape
 			&& !uvs == !this._triUVs) {
@@ -1647,17 +1657,19 @@ export class Graphics extends AssetBase {
 		this._triUVs = uvs;
 	}
 
+	// builds the pending geometry and ends the batch, so later transforms are not overwritten
 	private _flushTriangles(): void {
-		if (!this._triDirty)
-			return;
+		if (this._triDirty) {
+			this._triDirty = false;
 
-		this._triDirty = false;
+			const elements = <TriangleElements> this._triShape.elements;
+			elements.setPositions(this._triPositions);
 
-		const elements = <TriangleElements> this._triShape.elements;
-		elements.setPositions(this._triPositions);
+			if (this._triUVs)
+				elements.setUVs(this._triUVs);
+		}
 
-		if (this._triUVs)
-			elements.setUVs(this._triUVs);
+		this._triShape = null;
 	}
 
 	private static _append(target: number[], source: number[]): void {
