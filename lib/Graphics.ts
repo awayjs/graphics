@@ -61,14 +61,6 @@ const fromTwips = (val: number) => Math.round(val / 20);
 
 const IDENTITY = new Matrix();
 
-// a missing matrix is the identity (getUVMatrix creates it on first draw)
-function sameMatrix(m: Matrix, n: Matrix): boolean {
-	m = m || IDENTITY;
-	n = n || IDENTITY;
-
-	return m.a === n.a && m.b === n.b && m.c === n.c && m.d === n.d && m.tx === n.tx && m.ty === n.ty;
-}
-
 /**
  *
  * Graphics is a collection of Shapes, each of which contain the actual geometrical data such as vertices,
@@ -642,7 +634,7 @@ export class Graphics extends AssetBase {
 		if (!fill
 			|| style.repeat !== repeat
 			|| style.smooth !== smooth
-			|| !sameMatrix(style.matrix, matrix)) {
+			|| !(style.matrix || IDENTITY).equals(matrix || IDENTITY)) {
 			fill = this._bitmapFillPool[bitmap.id] = new GraphicsFillStyle<BitmapFillStyle>(
 				new BitmapFillStyle(
 					bitmap,
