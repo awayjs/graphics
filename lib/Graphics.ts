@@ -615,7 +615,7 @@ export class Graphics extends AssetBase {
 			fill = this._bitmapFillPool[bitmap.id] = new GraphicsFillStyle<BitmapFillStyle>(
 				new BitmapFillStyle(
 					bitmap,
-					matrix?.clone(),
+					matrix ? matrix.clone() : null,
 					repeat,
 					smooth)
 			);
