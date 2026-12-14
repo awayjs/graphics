@@ -1494,7 +1494,7 @@ export class Graphics extends AssetBase {
 		}
 
 		// uvtData has either (u, v) or (u, v, t) per vertex, used by bitmap fills only.
-		// The uvs are stored as (u, v, 0, t), the shader scales the position by 1 / t for perspective
+		// The uvs are stored as (u, v, 0, t), the shader multiplies uv by t and divides by t per fragment for perspective
 		const uvs: number[] = uvtData && bitmapFill ? [] : null;
 		const uvStride = uvs ? (uvtData.length / numVertices) | 0 : 0;
 		const hasT = uvStride >= 3;
