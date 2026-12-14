@@ -637,7 +637,10 @@ export class DataBuffer implements IDataInput, IDataOutput {
 			(<any> this).sec.throwError('flash.errors.EOFError', Errors.EOFError);
 		}
 		this._position += length;
-		return utf8encode(new Uint8Array(this._buffer, pos, length));
+		// Flash stops at the first null byte
+		const bytes = new Uint8Array(this._buffer, pos, length);
+		const end = bytes.indexOf(0);
+		return utf8encode(end < 0 ? bytes : bytes.subarray(0, end));
 	}
 
 	get length(): number /*uint*/ {
