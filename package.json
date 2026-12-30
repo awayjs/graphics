@@ -12,6 +12,7 @@
     "url": "git+https://github.com/awayjs/graphics.git"
   },
   "scripts": {
+    "test:stroke": "node tests/stroke-tess-diff.cjs --check",
     "rimraf": "rimraf",
     "rollup": "rollup -c",
     "tsc": "tsc",
