@@ -55,6 +55,7 @@ import { StyleUtils } from './flash/StyleUtils';
 import { GraphicsPathCommand } from './draw/GraphicsPathCommand';
 
 GraphicsFactoryFills.prepareWasm();
+GraphicsFactoryStrokes.prepareWasm();
 
 const Array_push = Array.prototype.push;
 const fromTwips = (val: number) => Math.round(val / 20);

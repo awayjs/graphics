@@ -12,6 +12,7 @@ import { GraphicsFactoryHelper } from './GraphicsFactoryHelper';
 import { GraphicsStrokeStyle } from './GraphicsStrokeStyle';
 import { Graphics } from '../Graphics';
 import { GraphicsFactoryFills, UnpackFillStyle } from './GraphicsFactoryFills';
+import { StrokeTessAsyncService, StrokeTessProvider } from '../utils/StrokeTessAsyncService';
 
 /**
  * The Graphics class contains a set of methods that you can use to create a
@@ -28,6 +29,14 @@ import { GraphicsFactoryFills, UnpackFillStyle } from './GraphicsFactoryFills';
  * <p>The Graphics class is final; it cannot be subclassed.</p>
  */
 export class GraphicsFactoryStrokes {
+	public static prepareWasm(): Promise<void> {
+		if (StrokeTessAsyncService.instance.status === 'done') {
+			return Promise.resolve();
+		}
+
+		return StrokeTessAsyncService.instance.init();
+	}
+
 	public static draw_pathes(targetGraphics: Graphics, clear: boolean = false) {
 		//return;
 		const paths = targetGraphics.queued_stroke_pathes;
@@ -107,6 +116,31 @@ export class GraphicsFactoryStrokes {
 		scaleMode: LineScaleMode = LineScaleMode.NORMAL,
 		target: LineElements = null
 	): LineElements {
+		if (StrokeTessProvider.isReady()) {
+			try {
+				const res = StrokeTessProvider.fillLineElements(
+					graphic_pathes,
+					scaleMode,
+					GraphicsFactoryFills.EPS,
+					target
+				);
+				if (res !== undefined) {
+					return res;
+				}
+			} catch (e) {
+				console.warn('[GraphicsFactoryStrokes] StrokeTessWasm failed, falling back to TS', e.message);
+			}
+		}
+
+		return this.fillLineElementsTS(graphic_pathes, curves, scaleMode, target);
+	}
+
+	public static fillLineElementsTS(
+		graphic_pathes: Array<GraphicsPath>,
+		curves: boolean,
+		scaleMode: LineScaleMode = LineScaleMode.NORMAL,
+		target: LineElements = null
+	): LineElements {
 		const finalVerts: number[] = [];
 		const final_thickness_list: number[] = [];
 		let data: number[];
@@ -170,6 +204,23 @@ export class GraphicsFactoryStrokes {
 	}
 
 	public static getTriangleElements(
+		graphic_pathes: Array<GraphicsPath>,
+		curves: boolean, scaleMode: LineScaleMode = LineScaleMode.NORMAL): TriangleElements {
+		if (StrokeTessProvider.isReady()) {
+			try {
+				const res = StrokeTessProvider.getTriangleElements(graphic_pathes, curves);
+				if (res !== undefined) {
+					return res;
+				}
+			} catch (e) {
+				console.warn('[GraphicsFactoryStrokes] StrokeTessWasm failed, falling back to TS', e.message);
+			}
+		}
+
+		return this.getTriangleElementsTS(graphic_pathes, curves, scaleMode);
+	}
+
+	public static getTriangleElementsTS(
 		graphic_pathes: Array<GraphicsPath>,
 		curves: boolean, scaleMode: LineScaleMode = LineScaleMode.NORMAL): TriangleElements {
 
