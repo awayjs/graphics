@@ -55,7 +55,8 @@ import { StyleUtils } from './flash/StyleUtils';
 import { GraphicsPathCommand } from './draw/GraphicsPathCommand';
 
 GraphicsFactoryFills.prepareWasm();
-GraphicsFactoryStrokes.prepareWasm();
+// Stay on the TS tessellator if WASM fails to load
+GraphicsFactoryStrokes.prepareWasm().catch(() => {});
 
 const Array_push = Array.prototype.push;
 const fromTwips = (val: number) => Math.round(val / 20);

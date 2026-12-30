@@ -69,7 +69,7 @@ export class StrokeTessAsyncService {
 		if (!wasmObj) {
 			this.status = 'error';
 			console.warn('[StrokeTess Wasm] Wasm not supported');
-			return Promise.reject('[StrokeTess Wasm] Wasm not supported');
+			return Promise.resolve();
 		}
 
 		const bytes = decodeBase64(STROKE_TESS_WASM_BASE64);
@@ -189,6 +189,10 @@ export class StrokeTessProvider {
 			eps
 		);
 
+		if ((segCount >>> 0) === 0xffffffff) {
+			return undefined;
+		}
+
 		if (segCount === 0) {
 			return null;
 		}
@@ -261,7 +265,7 @@ export class StrokeTessProvider {
 		}
 
 		if (totalContours === 0) {
-			return null;
+			return undefined;
 		}
 
 		// Layout: [coords: f64[totalDoubles]] [meta: 32B * totalContours]
@@ -316,8 +320,8 @@ export class StrokeTessProvider {
 			Settings.CURVE_TESSELATION_COUNT | 0
 		);
 
-		if (floatCount === 0) {
-			return null;
+		if ((floatCount >>> 0) === 0xffffffff || floatCount === 0) {
+			return undefined;
 		}
 
 		const outPtr = exp.stroke_get_out_ptr();

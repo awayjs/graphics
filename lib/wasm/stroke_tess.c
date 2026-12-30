@@ -34,6 +34,9 @@
 #define CURVE_POS_1   2.2779507836064226e-41f
 #define CURVE_POS_2   1.793662034335766e-43f
 
+/* Memory allocation failed; caller falls back to TS */
+#define STROKE_OOM 0xffffffffu
+
 extern unsigned char __heap_base;
 
 static uint32_t g_arena_base = 0;
@@ -147,7 +150,7 @@ uint32_t stroke_tesselate_lines(
     uint32_t verts_off = align8(g_arena_end);
     uint32_t idx_off = align8(verts_off + vert_bytes);
     if (!ensure_mem(idx_off + idx_bytes)) {
-        return 0u;
+        return STROKE_OOM;
     }
 
     float *vout = (float *)(uintptr_t)verts_off;
@@ -173,7 +176,7 @@ uint32_t stroke_tesselate_lines(
             double dy = end_y - prev_y;
             if (dy < 0.0) dy = -dy;
 
-            if ((dx + dy) >= eps) {
+            if (!((dx + dy) < eps)) {
                 float ax = (float)prev_x;
                 float ay = (float)prev_y;
                 float bx = (float)end_x;
@@ -397,15 +400,18 @@ static void create_cap(
     }
 }
 
+/* Match Point.normalize(), which stores components in a Float32Array */
 static inline void normalize2d(double *x, double *y) {
-    double vx = *x;
-    double vy = *y;
+    double vx = (float)*x;
+    double vy = (float)*y;
     double len = sqrt(vx * vx + vy * vy);
-    if ((vx != 0.0 || vy != 0.0) && len != 0.0) {
+    if ((vx != 0.0 || vy != 0.0) && len != 0.0 && len == len) {
         double inv = 1.0 / len;
-        *x = vx * inv;
-        *y = vy * inv;
+        vx = (float)(vx * inv);
+        vy = (float)(vy * inv);
     }
+    *x = vx;
+    *y = vy;
 }
 
 __attribute__((export_name("stroke_tesselate_triangles")))
@@ -439,7 +445,7 @@ uint32_t stroke_tesselate_triangles(
     uint32_t tri_off = align8(pnts_off + max_pnts * 8u);
 
     if (!ensure_mem(tri_off + 4096u)) {
-        return 0u;
+        return STROKE_OOM;
     }
 
     uint8_t *new_cmds = (uint8_t *)(uintptr_t)cmds_off;
@@ -664,13 +670,18 @@ uint32_t stroke_tesselate_triangles(
                         new_pnts[new_pnts_cnt++] = prev_x - (tmp_pt_x * half_thickness_x);
                         new_pnts[new_pnts_cnt++] = prev_y - (tmp_pt_y * half_thickness_y);
                     } else {
-                        new_pnts[new_pnts_cnt++] = new_pnts[0];
-                        new_pnts[new_pnts_cnt++] = new_pnts[1];
-                        new_pnts[new_pnts_cnt++] = new_pnts[2];
-                        new_pnts[new_pnts_cnt++] = new_pnts[3];
+                        for (uint32_t j = 0u; j < 4u; j++) {
+                            double v = (new_pnts_cnt > j) ? new_pnts[j] : NAN;
+                            new_pnts[new_pnts_cnt++] = v;
+                        }
                     }
                 }
             }
+        }
+
+        /* Match TS reads past the end of the point array */
+        for (uint32_t j = 0u; j < 4u; j++) {
+            new_pnts[new_pnts_cnt + j] = NAN;
         }
 
         uint32_t pc = 0u;
@@ -740,7 +751,7 @@ uint32_t stroke_tesselate_triangles(
     if (g_tri_oom) {
         g_out_ptr = 0;
         g_out_len = 0;
-        return 0u;
+        return STROKE_OOM;
     }
 
     g_out_ptr = g_tri_base;
