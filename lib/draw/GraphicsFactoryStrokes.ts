@@ -11,6 +11,7 @@ import { GraphicsPathCommand } from './GraphicsPathCommand';
 import { GraphicsFactoryHelper } from './GraphicsFactoryHelper';
 import { GraphicsStrokeStyle } from './GraphicsStrokeStyle';
 import { Graphics } from '../Graphics';
+import { Settings } from '../Settings';
 import { GraphicsFactoryFills, UnpackFillStyle } from './GraphicsFactoryFills';
 import { StrokeTessAsyncService, StrokeTessProvider } from '../utils/StrokeTessAsyncService';
 
@@ -116,7 +117,7 @@ export class GraphicsFactoryStrokes {
 		scaleMode: LineScaleMode = LineScaleMode.NORMAL,
 		target: LineElements = null
 	): LineElements {
-		if (StrokeTessProvider.isReady()) {
+		if (Settings.USE_WASM_STROKES && StrokeTessProvider.isReady()) {
 			try {
 				const res = StrokeTessProvider.fillLineElements(
 					graphic_pathes,
@@ -206,7 +207,7 @@ export class GraphicsFactoryStrokes {
 	public static getTriangleElements(
 		graphic_pathes: Array<GraphicsPath>,
 		curves: boolean, scaleMode: LineScaleMode = LineScaleMode.NORMAL): TriangleElements {
-		if (StrokeTessProvider.isReady()) {
+		if (Settings.USE_WASM_STROKES && StrokeTessProvider.isReady()) {
 			try {
 				const res = StrokeTessProvider.getTriangleElements(graphic_pathes, curves);
 				if (res !== undefined) {

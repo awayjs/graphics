@@ -11,6 +11,7 @@ export interface IGraphicsSettings {
 	ALLOW_COMBINER: tShapeEntry;
 
 	USE_NATIVE_DEFLATE: boolean;
+	USE_WASM_STROKES: boolean;
 	MINIMUM_DRAWING_DISTANCE: number;
 
 	CURVE_TESSELATION_COUNT: number;
@@ -47,6 +48,12 @@ export const Settings: IGraphicsSettings = ConfigManager.instance.addStore<any>(
 	 * @description Try to use native deflate (Chrome and FF, Sufari suckings again)
 	 */
 	USE_NATIVE_DEFLATE: true,
+
+	/**
+	 * @description Use the WASM stroke tessellator when available.
+	 * Set to false to always use the TypeScript fallback.
+	 */
+	USE_WASM_STROKES: true,
 
 	/**
 	 * @description The minimun distance a lineTo or curveTo must travel to be considered a valid command
