@@ -173,9 +173,13 @@ export {
 
 export * from './lib/Settings';
 
+export { StrokeTessAsyncService, StrokeTessProvider } from './lib/utils/StrokeTessAsyncService';
+
 import { TessAsyncService } from './lib/utils/TessAsyncService';
+import { StrokeTessAsyncService } from './lib/utils/StrokeTessAsyncService';
 import { AsyncServicesLibrary } from '@awayjs/core';
 
 if (AsyncServicesLibrary) {
 	AsyncServicesLibrary.register(TessAsyncService.instance);
+	AsyncServicesLibrary.register(StrokeTessAsyncService.instance);
 }
